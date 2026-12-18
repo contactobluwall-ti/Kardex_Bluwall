@@ -142,7 +142,7 @@ var MOTIVOS_MERMA = ['Daño','Caducidad','Robo o extravío','Otro'];
 var MOTIVOS_AJUSTE = ['Conteo físico','Corrección de captura','Otro'];
 
 var S = { sess:null, perfil:null, sucs:[], estados:[], cats:[], suc:null, view:'home', prods:[], ex:{}, last:{}, movs:[],
-  q:'', cat:'', cart:[], tipo:null, folio:'', motivo:'', autorizo:'', modal:null, busy:false, users:[], adm:'resumen', dia:null, adjP:null, adjN:'', adjM:'', adjA:'', conteos:[], ver:{}, cn:{}, cm:'', ca:'' };
+  q:'', cat:'', cart:[], tipo:null, folio:'', motivo:'', autorizo:'', modal:null, busy:false, users:[], adm:'resumen', dia:null, adjP:null, adjN:'', adjM:'', adjA:'', conteos:[], ver:{}, cn:{}, cm:'', ca:'', lotes:[], exl:{} };
 
 function $(s){return document.querySelector(s)}
 function h(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -221,11 +221,80 @@ function qcKey(){return 'kx_qc_'+(S.sess?S.sess.user.id:'')}
 function getQC(){try{return JSON.parse(localStorage.getItem(qcKey())||'[]')}catch(e){return []}}
 function setQC(a){try{localStorage.setItem(qcKey(),JSON.stringify(a))}catch(e){}}
 function CT(){return (S.conteos||[]).concat(getQC().filter(function(c){return c.sucursal_id===S.suc}))}
+function p2(n){return String(n).padStart(2,'0')}
+function qlKey(){return 'kx_ql_'+(S.sess?S.sess.user.id:'')}
+function getQL(){try{return JSON.parse(localStorage.getItem(qlKey())||'[]')}catch(e){return []}}
+function setQL(a){try{localStorage.setItem(qlKey(),JSON.stringify(a))}catch(e){}}
+function addMeses(f,m){var a=String(f).split('-').map(Number),mo=a[1]-1+m,y=a[0]+Math.floor(mo/12);mo=((mo%12)+12)%12;var u=new Date(y,mo+1,0).getDate();return y+'-'+p2(mo+1)+'-'+p2(Math.min(a[2],u))}
+function diasPara(c){var a=String(c).slice(0,10).split('-').map(Number),t=new Date();return Math.round((new Date(a[0],a[1]-1,a[2])-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5)}
+function fmtD(c){var a=String(c).slice(0,10).split('-').map(Number);return new Date(a[0],a[1]-1,a[2]).toLocaleDateString('es-MX',{day:'numeric',month:'short',year:'numeric'})}
+function prodDe(pid){return S.prods.find(function(x){return x.id===pid})}
+function vidaDe(pid){var p=prodDe(pid);return p&&p.vida_util_meses?p.vida_util_meses:0}
+function lotesAll(){
+  var ql=getQL().filter(function(l){return l.sucursal_id===S.suc});
+  return (S.lotes||[]).concat(ql);
+}
+function lotesDe(pid){return lotesAll().filter(function(l){return l.producto_id===pid})}
+function loteCod(id){var l=lotesAll().find(function(x){return x.id===id});return l?l.codigo:''}
+function loteStock(id){var s=S.exl[id]||0;getQ().forEach(function(m){if(m.lote_id===id&&m.sucursal_id===S.suc)s+=Number(m.qty)});return s}
+function fefo(pid){return lotesDe(pid).filter(function(l){return loteStock(l.id)>0}).sort(function(a,b){return a.caduca<b.caduca?-1:a.caduca>b.caduca?1:(a.fabricacion<b.fabricacion?-1:1)})}
+/* Regla: siempre sale primero el lote más viejo (el que caduca antes). El almacenista no elige. */
+function repartir(pid,qty){
+  if(!vidaDe(pid))return [{lote_id:null,q:qty}];
+  var rest=qty,out=[];
+  fefo(pid).forEach(function(l){if(rest<=0)return;var t=Math.min(rest,loteStock(l.id));if(t>0){out.push({lote_id:l.id,q:t});rest-=t}});
+  if(rest>0)out.push({lote_id:null,q:rest});
+  return out;
+}
+function loteEntra(pid){
+  if(!vidaDe(pid))return null;
+  var f=fefo(pid);if(f.length)return f[0].id;
+  var t=lotesDe(pid).sort(function(a,b){return a.caduca<b.caduca?1:-1});return t.length?t[0].id:null;
+}
+function ajusteParts(pid,d){return d<0?repartir(pid,-d).map(function(x){return {lote_id:x.lote_id,q:-x.q}}):[{lote_id:loteEntra(pid),q:d}]}
+function repartirFolio(folio,pid,qty){
+  var orden=[],rem={},todo=S.movs.concat(getQ().filter(function(m){return m.sucursal_id===S.suc}));
+  todo.forEach(function(m){
+    if(m.producto_id!==pid||m.folio!==folio||m.ref)return;
+    if(['venta','compra','tin','tout'].indexOf(m.tipo)<0)return;
+    var k=m.lote_id||'_';if(!(k in rem)){rem[k]=0;orden.push(k)}rem[k]+=Math.abs(Number(m.qty));
+  });
+  todo.forEach(function(m){if(m.producto_id===pid&&m.ref===folio){var k=m.lote_id||'_';if(k in rem)rem[k]-=Math.abs(Number(m.qty))}});
+  var out=[],rest=qty;
+  orden.forEach(function(k){var t=Math.min(rest,Math.max(0,rem[k]));if(t>0){out.push({lote_id:k==='_'?null:k,q:t});rest-=t}});
+  if(rest>0)out.push({lote_id:null,q:rest});
+  return out;
+}
+function mkRows(base,parts,sign){return parts.map(function(x){var o={};for(var k in base)o[k]=base[k];o.client_id=uid();o.lote_id=x.lote_id;o.qty=sign*x.q;return o})}
+function estCad(d){return d<0?['Vencido','r']:d<=30?['Vence pronto','a']:d<=45?['Por vencer','b']:['Vigente','g']}
+function cadRows(){
+  var out=[];
+  lotesAll().forEach(function(l){var st=loteStock(l.id);if(st<=0)return;var p=prodDe(l.producto_id);if(!p)return;out.push({l:l,p:p,s:st,d:diasPara(l.caduca)})});
+  return out.sort(function(a,b){return a.d-b.d});
+}
+function cadAlertas(){return cadRows().filter(function(r){return r.d<=45})}
+function hayCad(){return S.prods.some(function(p){return p.vida_util_meses})}
+function tablaCad(rows){
+  return '<div class="card"><table><tr><th>Producto</th><th>Lote</th><th>Fabricación</th><th>Caduca</th><th class="n">Días</th><th class="n">Hay</th><th>Estado</th></tr>'+rows.map(function(r){var e=estCad(r.d);return '<tr><td><b>'+h(r.p.codigo)+'</b> '+h(r.p.nombre)+'</td><td>'+h(r.l.codigo)+'</td><td>'+h(fmtD(r.l.fabricacion))+'</td><td>'+h(fmtD(r.l.caduca))+'</td><td class="n">'+r.d+'</td><td class="n">'+num(r.s)+' '+h(r.p.unidad)+'</td><td><span class="pill '+e[1]+'">'+e[0]+'</span></td></tr>'}).join('')+'</table></div>';
+}
+function vCad(sinBack){
+  var all=cadRows(),al=all.filter(function(r){return r.d<=45});
+  var o=(sinBack?'':back())+'<h2>Caducidades</h2><p>Aviso <b>por vencer</b> a 45 días, <b>vence pronto</b> a 30 días y <b>vencido</b> cuando ya pasó la fecha. Siempre sale primero el lote más viejo.</p>';
+  if(!hayCad())return o+'<div class="card">Ningún producto de esta sucursal maneja caducidad. Se activa dándole vida útil al producto.</div>';
+  o+='<div class="kpi"><div><b class="'+(all.filter(function(r){return r.d<0}).length?'neg':'')+'">'+all.filter(function(r){return r.d<0}).length+'</b>vencidos</div><div><b>'+all.filter(function(r){return r.d>=0&&r.d<=30}).length+'</b>vencen en 30 días o menos</div><div><b>'+all.filter(function(r){return r.d>30&&r.d<=45}).length+'</b>por vencer (31 a 45 días)</div><div><b>'+all.filter(function(r){return r.d>45}).length+'</b>vigentes</div></div>';
+  if(!all.length)return o+'<div class="card">No hay lotes con existencia.</div>';
+  return o+tablaCad(all);
+}
 function pend(){return getQ().length+getQC().length}
 
 async function syncQ(silent){
-  var q=getQ(),qc=getQC(); if((!q.length&&!qc.length)||!online()) return;
+  var q=getQ(),qc=getQC(),ql=getQL(); if((!q.length&&!qc.length&&!ql.length)||!online()) return;
   if(!(await ensureAuth())) return;
+  if(ql.length){
+    var rl=await sb.from('lotes').upsert(ql,{onConflict:'id',ignoreDuplicates:true});
+    if(rl.error){if(isNetErr(rl.error)){S.down=true;paintNet()}else toast('No se pudieron enviar los lotes: '+rl.error.message,true);return}
+    setQL([]);
+  }
   var left=[], ok=0, dup=0, neterr=false;
   var groups={};
   q.forEach(function(m){var k=m.grupo||m.client_id;(groups[k]=groups[k]||[]).push(m)});
@@ -281,24 +350,26 @@ async function all(mk,max){
   }
   return out;
 }
-function limpiarSuc(){S.prods=[];S.ex={};S.last={};S.movs=[];S.conteos=[];S.ver={}}
+function limpiarSuc(){S.prods=[];S.ex={};S.last={};S.movs=[];S.conteos=[];S.ver={};S.lotes=[];S.exl={}}
 async function loadSuc(){
   if(!S.suc){limpiarSuc();return}
   var id=S.suc,uid=S.sess.user.id,key='suc_'+uid+'_'+id,r;
   try{
     if(!online())throw new Error('network offline');
     r=await Promise.all([
-      all(function(){return sb.from('producto_sucursal').select('productos(id,codigo,nombre,unidad,activo,categoria_id)').eq('sucursal_id',id).order('producto_id')}),
+      all(function(){return sb.from('producto_sucursal').select('productos(id,codigo,nombre,unidad,activo,categoria_id,vida_util_meses)').eq('sucursal_id',id).order('producto_id')}),
       all(function(){return sb.from('existencias').select('producto_id,existencia,ultimo_movimiento').eq('sucursal_id',id).order('producto_id')}),
-      all(function(){return sb.from('movimientos').select('id,producto_id,tipo,folio,ref,qty,motivo,autorizo,usuario_id,capturado_en').eq('sucursal_id',id).order('capturado_en',{ascending:false}).order('id')},3000),
+      all(function(){return sb.from('movimientos').select('id,producto_id,tipo,folio,ref,qty,motivo,autorizo,usuario_id,capturado_en,lote_id').eq('sucursal_id',id).order('capturado_en',{ascending:false}).order('id')},3000),
       all(function(){return sb.from('conteos').select('producto_id,fecha,esperado,contado').eq('sucursal_id',id).order('fecha',{ascending:false}).order('producto_id')}),
-      all(function(){return sb.from('verificaciones').select('movimiento_id,estado,admin_nombre,comentario,creado_en').eq('sucursal_id',id).order('movimiento_id')})
+      all(function(){return sb.from('verificaciones').select('movimiento_id,estado,admin_nombre,comentario,creado_en').eq('sucursal_id',id).order('movimiento_id')}),
+      all(function(){return sb.from('lotes').select('id,producto_id,codigo,fabricacion,caduca').eq('sucursal_id',id).order('id')}),
+      all(function(){return sb.from('existencias_lote').select('lote_id,existencia').eq('sucursal_id',id).order('lote_id')})
     ]);
   }catch(e){
     if(isNetErr(e)||!navigator.onLine)S.down=true;
     var c=await idbGet(key);
     if(id!==S.suc)return;
-    if(c){S.prods=c.prods||[];S.ex=c.ex||{};S.last=c.last||{};S.movs=c.movs||[];S.conteos=c.conteos||[];S.ver=c.ver||{};S.snapT=c.t}
+    if(c){S.prods=c.prods||[];S.ex=c.ex||{};S.last=c.last||{};S.movs=c.movs||[];S.conteos=c.conteos||[];S.ver=c.ver||{};S.lotes=c.lotes||[];S.exl=c.exl||{};S.snapT=c.t}
     else{limpiarSuc();S.snapT=null}
     S.fromCache=true;
     return;
@@ -308,8 +379,9 @@ async function loadSuc(){
   S.ex={};S.last={};r[1].forEach(function(e){S.ex[e.producto_id]=Number(e.existencia);S.last[e.producto_id]=e.ultimo_movimiento});
   S.movs=r[2];S.conteos=r[3];
   S.ver={};r[4].forEach(function(x){S.ver[x.movimiento_id]=x});
+  S.lotes=r[5];S.exl={};r[6].forEach(function(e){S.exl[e.lote_id]=Number(e.existencia)});
   S.fromCache=false;S.snapT=Date.now();S.down=false;
-  idbSet(key,{t:S.snapT,prods:S.prods,ex:S.ex,last:S.last,movs:S.movs,conteos:S.conteos,ver:S.ver});
+  idbSet(key,{t:S.snapT,prods:S.prods,ex:S.ex,last:S.last,movs:S.movs,conteos:S.conteos,ver:S.ver,lotes:S.lotes,exl:S.exl});
 }
 function stock(pid){
   var s=S.ex[pid]||0;
@@ -445,7 +517,7 @@ function vAlm(){
     '<button class="tile" data-a="go" data-v="sem"><div class="o">Movimientos de la semana</div><span>De lunes a domingo, día por día</span></button>'+
     '<button class="tile" data-a="go" data-v="fol"><div class="o">Folios</div><span>Devoluciones y cancelaciones</span></button>'+
     '<button class="tile a" data-a="go" data-v="cc"><div class="o">Conteo del día</div><span>'+ccPend()+'</span></button>'+
-    '<button class="tile" data-a="go" data-v="aj"><div class="o">Ajustar cantidad</div><span>Cuando el conteo físico no coincide</span></button></div><div style="margin-top:22px"><button class="sec" data-a="resp">Descargar respaldo en Excel</button></div>';
+    '<button class="tile" data-a="go" data-v="aj"><div class="o">Ajustar cantidad</div><span>Cuando el conteo físico no coincide</span></button>'+(hayCad()?'<button class="tile" data-a="go" data-v="cad"><div class="o">Caducidades</div><span>'+(cadAlertas().length?cadAlertas().length+' lote(s) por vencer o vencidos':'Todo vigente')+'</span></button>':'')+'</div><div style="margin-top:22px"><button class="sec" data-a="resp">Descargar respaldo en Excel</button></div>';
   if(v==='reg') return vReg();
   if(v==='ex') return vEx();
   if(v==='hist') return vHist();
@@ -453,6 +525,7 @@ function vAlm(){
   if(v==='aj') return vAj();
   if(v==='cc') return vCc();
   if(v==='sem') return back()+vSemana();
+  if(v==='cad') return vCad();
   return '';
 }
 function back(t){return '<button class="back" data-a="go" data-v="home">&larr; '+(t||'Inicio')+'</button>'}
@@ -478,7 +551,10 @@ function vReg(){
     o+='<h3 style="margin-top:18px">Partidas del folio</h3><div class="card">';
     S.cart.forEach(function(it,i){
       var p=S.prods.find(function(x){return x.id===it.p}),st=stock(it.p),neg=T.s<0&&st-it.q<0;
-      o+='<div style="padding:8px 0;border-bottom:1px solid #e3eef0"><div class="row"><div style="flex:2"><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'<br><small>Hay '+num(st)+' '+h(p.unidad)+'</small></div><div class="q" style="flex:none"><button class="sec" data-a="qm" data-i="'+i+'">&minus;</button><input type="number" inputmode="decimal" data-qi="'+i+'" value="'+it.q+'"><button class="sec" data-a="qp" data-i="'+i+'">+</button><button class="red" data-a="del" data-i="'+i+'">&times;</button></div></div>'+(neg?'<div class="warn">Con esto el producto quedará en negativo ('+num(st-it.q)+'). Después deberás ajustar la cantidad.</div>':'')+'</div>';
+      var vd=vidaDe(it.p),ent=(S.tipo==='compra'||S.tipo==='tin'),extra='';
+      if(vd&&ent) extra='<div class="row" style="margin-top:8px"><div><label>Lote</label><input data-li="'+i+'" value="'+h(it.lote||'')+'" autocapitalize="characters" placeholder="Lote del producto"></div><div><label>Fecha de fabricación</label><input type="date" data-fi="'+i+'" max="'+hoy()+'" value="'+h(it.fab||'')+'"></div></div><small>'+(it.fab?'Caducará el '+h(fmtD(addMeses(it.fab,vd)))+' · ':'')+'vida útil '+vd+' meses</small>';
+      else if(vd&&T.s<0&&it.q>0) extra='<small>Sale primero el lote más viejo: '+repartir(it.p,it.q).map(function(x){return x.lote_id?h(loteCod(x.lote_id))+' ('+num(x.q)+')':'sin lote ('+num(x.q)+')'}).join(', ')+'</small>';
+      o+='<div style="padding:8px 0;border-bottom:1px solid #e3eef0"><div class="row"><div style="flex:2"><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'<br><small>Hay '+num(st)+' '+h(p.unidad)+'</small></div><div class="q" style="flex:none"><button class="sec" data-a="qm" data-i="'+i+'">&minus;</button><input type="number" inputmode="decimal" data-qi="'+i+'" value="'+it.q+'"><button class="sec" data-a="qp" data-i="'+i+'">+</button><button class="red" data-a="del" data-i="'+i+'">&times;</button></div></div>'+extra+(neg?'<div class="warn">Con esto el producto quedará en negativo ('+num(st-it.q)+'). Después deberás ajustar la cantidad.</div>':'')+'</div>';
     });
     o+='</div><button style="width:100%;min-height:60px;font-size:19px" data-a="save"'+(S.busy?' disabled':'')+'>Guardar movimiento</button>';
   }
@@ -499,21 +575,47 @@ async function saveReg(){
     for(var i=0;i<S.cart.length;i++){var it=ex.items[S.cart[i].p];if(!it){toast('Uno de los productos no viene en ese folio',true);return}if(S.cart[i].q>it.q-it.r){toast('Solo se pueden devolver '+(it.q-it.r)+' de un producto',true);return}}
     ref=folio;
   }
-  var grupo=uid(),now=new Date().toISOString();
-  var rows=S.cart.map(function(i){return {client_id:uid(),grupo:grupo,sucursal_id:S.suc,producto_id:i.p,tipo:S.tipo,folio:folio||null,ref:ref,qty:T.s*i.q,motivo:S.tipo==='merma'?S.motivo:null,autorizo:S.tipo==='merma'?S.autorizo.trim():null,usuario_id:S.sess.user.id,capturado_en:now}});
-  await enviar(rows);
+  var ent=(S.tipo==='compra'||S.tipo==='tin');
+  if(ent){for(var j=0;j<S.cart.length;j++){var ci=S.cart[j];if(vidaDe(ci.p)){
+    if(!(ci.lote||'').trim()||!/^\d{4}-\d{2}-\d{2}$/.test(ci.fab||'')){toast('Falta el lote y la fecha de fabricación de '+prodDe(ci.p).codigo,true);return}
+    if(ci.fab>hoy()){toast('La fecha de fabricación no puede ser futura ('+prodDe(ci.p).codigo+')',true);return}
+  }}}
+  var grupo=uid(),now=new Date().toISOString(),rows=[],newL=[];
+  S.cart.forEach(function(i){
+    var base={grupo:grupo,sucursal_id:S.suc,producto_id:i.p,tipo:S.tipo,folio:folio||null,ref:ref,motivo:S.tipo==='merma'?S.motivo:null,autorizo:S.tipo==='merma'?S.autorizo.trim():null,usuario_id:S.sess.user.id,capturado_en:now},parts;
+    if(ent&&vidaDe(i.p)){
+      var cod=i.lote.trim(),lo=lotesDe(i.p).concat(newL.filter(function(l){return l.producto_id===i.p})).find(function(l){return String(l.codigo).toLowerCase()===cod.toLowerCase()&&l.fabricacion===i.fab});
+      if(!lo){lo={id:uid(),sucursal_id:S.suc,producto_id:i.p,codigo:cod,fabricacion:i.fab,caduca:addMeses(i.fab,vidaDe(i.p))};newL.push(lo)}
+      parts=[{lote_id:lo.id,q:i.q}];
+    }else if(S.tipo==='dcli'||S.tipo==='dprov') parts=repartirFolio(ref,i.p,i.q);
+    else if(T.s<0) parts=repartir(i.p,i.q);
+    else parts=[{lote_id:null,q:i.q}];
+    rows=rows.concat(mkRows(base,parts,T.s));
+  });
+  await enviar(rows,newL);
   S.cart=[];S.folio='';S.motivo='';S.autorizo='';S.q='';S.tipo=null;S.view='home';render();
 }
-async function enviar(rows){
-  var q=getQ();
+async function enviar(rows,nl){
+  var q=getQ();nl=nl||[];
   if(online()){
-    var clean=rows.map(function(m){var o={};for(var f in m) if(f!=='grupo') o[f]=m[f];return o});
-    var r=await sb.from('movimientos').insert(clean);
-    if(!r.error){toast('Guardado');await loadSuc();return}
-    if(r.error.code==='23505'){toast('Ese folio ya existe en el servidor',true);return}
-    if(!isNetErr(r.error)&&r.error.code){toast('No se pudo guardar: '+r.error.message,true);return}
-    S.down=true;paintNet();
+    var lotesOk=true;
+    if(nl.length){
+      var rl=await sb.from('lotes').upsert(nl,{onConflict:'id',ignoreDuplicates:true});
+      if(rl.error){
+        if(isNetErr(rl.error)||!rl.error.code){S.down=true;paintNet();lotesOk=false}
+        else{toast('No se pudo guardar el lote: '+rl.error.message,true);return}
+      }else nl=[];
+    }
+    if(lotesOk){
+      var clean=rows.map(function(m){var o={};for(var f in m) if(f!=='grupo') o[f]=m[f];return o});
+      var r=await sb.from('movimientos').insert(clean);
+      if(!r.error){toast('Guardado');await loadSuc();return}
+      if(r.error.code==='23505'){toast('Ese folio ya existe en el servidor',true);return}
+      if(!isNetErr(r.error)&&r.error.code){toast('No se pudo guardar: '+r.error.message,true);return}
+      S.down=true;paintNet();
+    }
   }
+  if(nl.length)setQL(getQL().concat(nl));
   setQ(q.concat(rows));toast('Sin internet: guardado en este equipo, se enviará solo');
 }
 
@@ -526,8 +628,8 @@ function vEx(){
 function vHist(){
   var p=S.prods.find(function(x){return x.id===S.adjP});if(!p)return back();
   var l=S.movs.filter(function(m){return m.producto_id===p.id}).slice(0,100);
-  return '<button class="back" data-a="go" data-v="ex">&larr; Existencias</button><h2>'+h(p.codigo)+' · '+h(p.nombre)+'</h2><p>Hay <b class="'+(stock(p.id)<0?'neg':'')+'">'+num(stock(p.id))+' '+h(p.unidad)+'</b></p><div class="card"><table><tr><th>Fecha</th><th>Tipo</th><th>Folio</th><th class="n">Cant.</th></tr>'+
-    l.map(function(m){return '<tr><td>'+new Date(m.capturado_en).toLocaleDateString('es-MX',{day:'numeric',month:'short'})+'</td><td>'+h((TIPOS[m.tipo]||{}).l||m.tipo)+'<br>'+verTag(m)+'</td><td>'+h(m.folio||'')+'</td><td class="n '+(m.qty<0?'neg':'')+'">'+num(m.qty)+'</td></tr>'}).join('')+'</table></div>';
+  return '<button class="back" data-a="go" data-v="ex">&larr; Existencias</button><h2>'+h(p.codigo)+' · '+h(p.nombre)+'</h2><p>Hay <b class="'+(stock(p.id)<0?'neg':'')+'">'+num(stock(p.id))+' '+h(p.unidad)+'</b></p>'+(vidaDe(p.id)?tablaCad(lotesDe(p.id).map(function(l){return {l:l,p:p,s:loteStock(l.id),d:diasPara(l.caduca)}}).filter(function(r){return r.s>0}).sort(function(a,b){return a.d-b.d})):'')+'<div class="card"><table><tr><th>Fecha</th><th>Tipo</th><th>Folio</th><th class="n">Cant.</th></tr>'+
+    l.map(function(m){return '<tr><td>'+new Date(m.capturado_en).toLocaleDateString('es-MX',{day:'numeric',month:'short'})+'</td><td>'+h((TIPOS[m.tipo]||{}).l||m.tipo)+(m.lote_id?'<br><small>Lote '+h(loteCod(m.lote_id))+'</small>':'')+'<br>'+verTag(m)+'</td><td>'+h(m.folio||'')+'</td><td class="n '+(m.qty<0?'neg':'')+'">'+num(m.qty)+'</td></tr>'}).join('')+'</table></div>';
 }
 function vFol(){
   var l=foliosOf().slice(0,60);
@@ -543,7 +645,7 @@ async function cancelar(folio){
   var f=findFolio(folio);if(!f||f.canc)return;
   if(!confirm('¿Cancelar el folio '+folio+'? Se regresa todo al inventario.'))return;
   var s=(f.tipo==='venta')?1:-1,now=new Date().toISOString(),g=uid(),rows=[];
-  Object.keys(f.items).forEach(function(pid){var rem=f.items[pid].q-f.items[pid].r;if(rem>0)rows.push({client_id:uid(),grupo:g,sucursal_id:S.suc,producto_id:pid,tipo:'canc',folio:folio,ref:folio,qty:s*rem,usuario_id:S.sess.user.id,capturado_en:now})});
+  Object.keys(f.items).forEach(function(pid){var rem=f.items[pid].q-f.items[pid].r;if(rem>0)rows=rows.concat(mkRows({grupo:g,sucursal_id:S.suc,producto_id:pid,tipo:'canc',folio:folio,ref:folio,usuario_id:S.sess.user.id,capturado_en:now},repartirFolio(folio,pid,rem),s))});
   if(!rows.length){toast('No hay nada que cancelar',true);return}
   await enviar(rows);render();
 }
@@ -565,7 +667,7 @@ async function saveAj(){
   var c=Number(S.adjN);if(S.adjN===''||isNaN(c)||c<0){toast('Escribe la cantidad real',true);return}
   var d=c-stock(p.id);if(d===0){toast('No hay diferencia que ajustar',true);return}
   if(!S.adjM||!S.adjA.trim()){toast('Falta el motivo y quién autoriza',true);return}
-  await enviar([{client_id:uid(),grupo:uid(),sucursal_id:S.suc,producto_id:p.id,tipo:'ajuste',folio:null,ref:null,qty:d,motivo:S.adjM,autorizo:S.adjA.trim(),usuario_id:S.sess.user.id,capturado_en:new Date().toISOString()}]);
+  await enviar(mkRows({grupo:uid(),sucursal_id:S.suc,producto_id:p.id,tipo:'ajuste',folio:null,ref:null,motivo:S.adjM,autorizo:S.adjA.trim(),usuario_id:S.sess.user.id,capturado_en:new Date().toISOString()},ajusteParts(p.id,d),1));
   S.adjP=null;S.adjN='';S.adjM='';S.adjA='';S.view='home';render();
 }
 
@@ -656,7 +758,7 @@ async function saveCc(){
     }
   }
   if(!r)setQC(getQC().concat(rows));
-  if(adj.length)await enviar(adj.map(function(a){return {client_id:uid(),grupo:uid(),sucursal_id:S.suc,producto_id:a.p.id,tipo:'ajuste',folio:null,ref:null,qty:a.d,motivo:S.cm,autorizo:S.ca.trim(),usuario_id:S.sess.user.id,capturado_en:now}}));
+  if(adj.length){var ar=[],gr=uid();adj.forEach(function(a){ar=ar.concat(mkRows({grupo:gr,sucursal_id:S.suc,producto_id:a.p.id,tipo:'ajuste',folio:null,ref:null,motivo:S.cm,autorizo:S.ca.trim(),usuario_id:S.sess.user.id,capturado_en:now},ajusteParts(a.p.id,a.d),1))});await enviar(ar)}
   S.cn={};S.cm='';S.ca='';await loadSuc();toast('Conteo guardado'+(adj.length?' con '+adj.length+' ajuste(s)':' sin diferencias'));render();
 }
 function ccStats(){
@@ -675,33 +777,36 @@ async function respaldo(){
   if(S.busy)return;S.busy=true;toast('Preparando el respaldo…');
   try{
     var vivo=online(),ids=(vivo&&isNac())?S.sucs.map(function(x){return x.id}):[S.suc];
-    var P=[['Sucursal','Código','Producto','Categoría','Unidad','Existencia','Último movimiento']],M=[['Sucursal','Fecha y hora','Tipo','Folio','Referencia','Código','Producto','Cantidad','Motivo','Autorizó','Capturó','Verificación']],C=[['Sucursal','Fecha','Código','Producto','Esperado','Contado','Diferencia']],Q=[['Sucursal','Fecha y hora','Tipo','Folio','Código','Producto','Cantidad','Estado']];
+    var P=[['Sucursal','Código','Producto','Categoría','Unidad','Existencia','Último movimiento']],M=[['Sucursal','Fecha y hora','Tipo','Folio','Referencia','Código','Producto','Cantidad','Motivo','Autorizó','Capturó','Verificación','Lote']],L=[['Sucursal','Código','Producto','Lote','Fabricación','Caduca','Días','Existencia','Estado']],C=[['Sucursal','Fecha','Código','Producto','Esperado','Contado','Diferencia']],Q=[['Sucursal','Fecha y hora','Tipo','Folio','Código','Producto','Cantidad','Estado']];
     var nombres={};
     if(vivo){try{var pf=await all(function(){return sb.from('perfiles').select('user_id,nombre').order('user_id')});pf.forEach(function(u){nombres[u.user_id]=u.nombre})}catch(e){}}
     var nota=vivo?'Datos tomados del servidor':'Sin internet: datos guardados en esta tablet al '+(S.snapT?fmtT(S.snapT):'(sin fecha)');
     for(var i=0;i<ids.length;i++){
-      var id=ids[i],sn=sucNombre(id),prods,ex,last,movs,conts,ver;
+      var id=ids[i],sn=sucNombre(id),prods,ex,last,movs,conts,ver,lots,exl;
       if(vivo&&(id!==S.suc||true)){
         var r=await Promise.all([
           all(function(){return sb.from('producto_sucursal').select('productos(id,codigo,nombre,unidad,activo,categoria_id)').eq('sucursal_id',id).order('producto_id')}),
           all(function(){return sb.from('existencias').select('producto_id,existencia,ultimo_movimiento').eq('sucursal_id',id).order('producto_id')}),
-          all(function(){return sb.from('movimientos').select('id,producto_id,tipo,folio,ref,qty,motivo,autorizo,usuario_id,capturado_en').eq('sucursal_id',id).order('capturado_en',{ascending:false}).order('id')}),
+          all(function(){return sb.from('movimientos').select('id,producto_id,tipo,folio,ref,qty,motivo,autorizo,usuario_id,capturado_en,lote_id').eq('sucursal_id',id).order('capturado_en',{ascending:false}).order('id')}),
           all(function(){return sb.from('conteos').select('producto_id,fecha,esperado,contado').eq('sucursal_id',id).order('fecha',{ascending:false}).order('producto_id')}),
-          all(function(){return sb.from('verificaciones').select('movimiento_id,estado,admin_nombre').eq('sucursal_id',id).order('movimiento_id')})
+          all(function(){return sb.from('verificaciones').select('movimiento_id,estado,admin_nombre').eq('sucursal_id',id).order('movimiento_id')}),
+          all(function(){return sb.from('lotes').select('id,producto_id,codigo,fabricacion,caduca').eq('sucursal_id',id).order('id')}),
+          all(function(){return sb.from('existencias_lote').select('lote_id,existencia').eq('sucursal_id',id).order('lote_id')})
         ]);
         prods=r[0].map(function(x){return x.productos}).filter(Boolean);ex={};last={};r[1].forEach(function(e){ex[e.producto_id]=Number(e.existencia);last[e.producto_id]=e.ultimo_movimiento});
-        movs=r[2];conts=r[3];ver={};r[4].forEach(function(x){ver[x.movimiento_id]=x});
-      }else{prods=S.prods;ex=S.ex;last=S.last;movs=S.movs;conts=S.conteos;ver=S.ver}
+        movs=r[2];conts=r[3];ver={};r[4].forEach(function(x){ver[x.movimiento_id]=x});lots=r[5];exl={};r[6].forEach(function(e){exl[e.lote_id]=Number(e.existencia)});
+      }else{prods=S.prods;ex=S.ex;last=S.last;movs=S.movs;conts=S.conteos;ver=S.ver;lots=S.lotes;exl=S.exl}
       var pm={};prods.forEach(function(p){pm[p.id]=p});
       prods.slice().sort(function(a,b){return a.nombre.localeCompare(b.nombre)}).forEach(function(p){P.push([sn,p.codigo,p.nombre,catName(p.categoria_id),p.unidad,ex[p.id]||0,last[p.id]?fmtT(last[p.id]):''])});
-      movs.forEach(function(m){var p=pm[m.producto_id]||{},v=ver[m.id];M.push([sn,new Date(m.capturado_en).toLocaleString('es-MX'),(TIPOS[m.tipo]||{}).l||m.tipo,m.folio||'',m.ref||'',p.codigo||'',p.nombre||'',Number(m.qty),m.motivo||'',m.autorizo||'',nombres[m.usuario_id]||'',v?(v.estado==='verificado'?'Verificado por '+(v.admin_nombre||''):'Rechazado'):((m.tipo==='merma'||m.tipo==='ajuste')?'Sin verificar':'')])});
+      movs.forEach(function(m){var p=pm[m.producto_id]||{},v=ver[m.id];M.push([sn,new Date(m.capturado_en).toLocaleString('es-MX'),(TIPOS[m.tipo]||{}).l||m.tipo,m.folio||'',m.ref||'',p.codigo||'',p.nombre||'',Number(m.qty),m.motivo||'',m.autorizo||'',nombres[m.usuario_id]||'',v?(v.estado==='verificado'?'Verificado por '+(v.admin_nombre||''):'Rechazado'):((m.tipo==='merma'||m.tipo==='ajuste')?'Sin verificar':''),(function(){var l=lots.find(function(x){return x.id===m.lote_id});return l?l.codigo:''})()])});
+      lots.forEach(function(l){var p=pm[l.producto_id]||{},d=diasPara(l.caduca),e=exl[l.id]||0;L.push([sn,p.codigo||'',p.nombre||'',l.codigo,l.fabricacion,l.caduca,d,e,e>0?estCad(d)[0]:'Sin existencia'])});
       conts.forEach(function(c){var p=pm[c.producto_id]||{};C.push([sn,c.fecha,p.codigo||'',p.nombre||'',Number(c.esperado),Number(c.contado),Number(c.contado)-Number(c.esperado)])});
     }
     getQ().forEach(function(m){var p=S.prods.find(function(x){return x.id===m.producto_id})||{};Q.push([sucNombre(m.sucursal_id),new Date(m.capturado_en).toLocaleString('es-MX'),(TIPOS[m.tipo]||{}).l||m.tipo,m.folio||'',p.codigo||'',p.nombre||'',Number(m.qty),'Pendiente de enviar'])});
     getQC().forEach(function(c){var p=S.prods.find(function(x){return x.id===c.producto_id})||{};Q.push([sucNombre(c.sucursal_id),c.fecha,'Conteo del día','',p.codigo||'',p.nombre||'',Number(c.contado),'Pendiente de enviar'])});
     var wb=XLSX.utils.book_new();
     var I=[['Respaldo del Kárdex Bluwall'],['Generado',new Date().toLocaleString('es-MX')],['Por',S.perfil?S.perfil.nombre:''],['Sucursales',ids.map(sucNombre).join(', ')],['Origen',nota],['Pendientes de enviar en esta tablet',Q.length-1]];
-    [['Resumen',I],['Productos',P],['Movimientos',M],['Conteos',C]].concat(Q.length>1?[['Pendientes',Q]]:[]).forEach(function(x){
+    [['Resumen',I],['Productos',P],['Movimientos',M],['Conteos',C]].concat(L.length>1?[['Lotes',L]]:[]).concat(Q.length>1?[['Pendientes',Q]]:[]).forEach(function(x){
       var ws=XLSX.utils.aoa_to_sheet(x[1]);ws['!cols']=x[1][0].map(function(_,j){var w=10;x[1].slice(0,200).forEach(function(r){w=Math.max(w,Math.min(48,String(r[j]==null?'':r[j]).length+2))});return {wch:w}});
       XLSX.utils.book_append_sheet(wb,ws,x[0]);
     });
@@ -775,12 +880,13 @@ function vRot(){
 
 /* ----- administrador ----- */
 function vAdmin(){
-  var tabs=[['resumen','Resumen'],['rot','Rotación'],['sem','Semana'],['prods','Productos'],['users','Usuarios']];
+  var tabs=[['resumen','Resumen'],['rot','Rotación'],['cad','Caducidades'],['sem','Semana'],['prods','Productos'],['users','Usuarios']];
   if(isNac()) tabs.push(['sucs','Sucursales']);
   tabs.push(['bit','Ajustes y mermas']);
   var o='<nav class="tabs">'+tabs.map(function(t){return '<button class="'+(S.adm===t[0]?'on':'')+'" data-a="adm" data-t="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</nav>';
   if(S.adm==='resumen') return o+vResumen();
   if(S.adm==='rot') return o+vRot();
+  if(S.adm==='cad') return o+vCad(true);
   if(S.adm==='sem') return o+vSemana();
   if(S.adm==='prods') return o+vProds();
   if(S.adm==='users') return o+vUsers();
@@ -800,6 +906,7 @@ function vResumen(){
   o+='<div class="card"><h3>Verificaciones pendientes ('+porVerificar().length+')</h3><p>Ajustes y mermas que ya movieron el inventario y esperan tu visto bueno.</p>'+(pv.map(function(m){var p=S.prods.find(function(x){return x.id===m.producto_id})||{};return '<div style="padding:10px 0;border-bottom:1px solid #e3eef0"><b>'+h(TIPOS[m.tipo].l)+'</b> · '+h(p.codigo||'')+' '+h(p.nombre||'')+' · <b class="'+(m.qty<0?'neg':'')+'">'+num(m.qty)+'</b><br><small>'+new Date(m.capturado_en).toLocaleDateString('es-MX',{day:'numeric',month:'short'})+' · '+h(m.motivo||'')+' · autorizó: '+h(m.autorizo||'')+'</small><div class="row" style="margin-top:8px"><button data-a="ver" data-id="'+m.id+'" data-e="verificado">Aprobar</button><button class="sec red" style="color:var(--r);border-color:var(--r)" data-a="ver" data-id="'+m.id+'" data-e="rechazado">Rechazar</button></div></div>'}).join('')||'<p>Nada pendiente.</p>')+'</div>';
   var st=ccStats();
   o+='<div class="card"><h3>Exactitud del inventario (conteo aleatorio, 90 días)</h3>'+(st.n?'<p><b style="font-size:30px;font-family:Outfit;font-weight:500;color:var(--k)">'+Math.round(st.acc*100)+'%</b> de '+st.n+' conteos coincidieron con el sistema. Con 95% de confianza, el error real no pasa de <b>'+(st.ub*100).toFixed(1)+'%</b> de los productos. Se han contado '+st.cov+' de '+S.prods.length+' productos en los últimos 30 días.</p>':'<p>Aún no hay conteos. Los almacenistas verán 5 productos al azar cada día.</p>')+'</div>';
+  if(hayCad()){var ca=cadAlertas();o+='<div class="card"><h3>Caducidades ('+ca.length+' que atender)</h3>'+(ca.length?ca.slice(0,8).map(function(r){var e=estCad(r.d);return '<div class="pick" style="cursor:default"><span><b>'+h(r.p.codigo)+'</b> '+h(r.p.nombre)+' · lote '+h(r.l.codigo)+'<br><small>Caduca '+h(fmtD(r.l.caduca))+' · hay '+num(r.s)+'</small></span><span class="pill '+e[1]+'">'+e[0]+'</span></div>'}).join('')+(ca.length>8?'<p><small>Ver todos en la pestaña Caducidades.</small></p>':''):'<p>Ningún lote por vencer.</p>')+'</div>'}
   o+='<div class="card"><h3>Lo que más se mueve (30 días)</h3>'+(mov.map(function(x){return '<div style="margin:8px 0"><div class="row"><span style="flex:3"><b>'+h(x.p.codigo)+'</b> '+h(x.p.nombre)+'</span><span style="flex:none">'+x.n+'</span></div><div class="bar" style="width:'+Math.max(4,x.n/mx*100)+'%"></div></div>'}).join('')||'<p>Todavía no hay ventas registradas.</p>')+'</div>';
   o+='<div class="card"><h3>En negativo</h3>'+(neg.map(function(p){return '<div class="pick" style="cursor:default"><span><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'</span><b class="neg">'+num(stock(p.id))+'</b></div>'}).join('')||'<p>Ninguno.</p>')+'</div>';
   o+='<div class="card"><h3>Sin movimiento (más de 90 días)</h3>'+(sin.map(function(p){return '<div class="pick" style="cursor:default"><span><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'</span><span>'+num(stock(p.id))+'</span></div>'}).join('')||'<p>Ninguno.</p>')+'</div>';
@@ -821,9 +928,18 @@ function vPC(){
 function vProds0(){
   if(!S.suc) return '<div class="card">Primero crea una sucursal.</div>';
   var l=filtered().slice(0,200);
-  return '<div class="card"><h3>Cargar productos desde Excel</h3><p>Sirve para la primera carga de <b>'+h(sucNombre(S.suc))+'</b>. Usa la plantilla (Código, Producto, Categoría, Unidad, Conteo físico). Las categorías que escribas en el archivo se crean solas.</p><div class="row" style="margin-bottom:10px"><a class="btn" style="text-decoration:none;text-align:center;display:flex;align-items:center;justify-content:center" href="Plantilla_Carga_Productos.xlsx" download>Descargar plantilla de Excel</a></div><input type="file" id="xl" accept=".xlsx,.xls"></div>'+
+  return '<div class="card"><h3>Cargar productos desde Excel</h3><p>Sirve para la primera carga de <b>'+h(sucNombre(S.suc))+'</b>. Usa la plantilla (Código, Producto, Categoría, Unidad, Conteo físico y, solo si el producto caduca, Vida útil en meses, Lote y Fecha de fabricación). Las categorías que escribas en el archivo se crean solas.</p><div class="row" style="margin-bottom:10px"><a class="btn" style="text-decoration:none;text-align:center;display:flex;align-items:center;justify-content:center" href="Plantilla_Carga_Productos.xlsx" download>Descargar plantilla de Excel</a></div><input type="file" id="xl" accept=".xlsx,.xls"></div>'+
     '<div class="row" style="margin-bottom:10px"><button data-a="newp">Agregar un producto</button><button class="sec" data-a="newc">Nueva categoría</button><button class="sec" data-a="resp">Descargar respaldo en Excel</button></div><input id="q" value="'+h(S.q)+'" placeholder="Buscar por código o nombre">'+chips()+
-    '<div class="card"><table><tr><th>Código</th><th>Producto</th><th>Categoría</th><th class="n">Hay</th><th></th></tr>'+l.map(function(p){return '<tr><td>'+h(p.codigo)+'</td><td>'+h(p.nombre)+'</td><td>'+h(catName(p.categoria_id))+'</td><td class="n '+(stock(p.id)<0?'neg':'')+'">'+num(stock(p.id))+' '+h(p.unidad)+'</td><td class="n"><button class="sec" style="min-height:38px;padding:4px 14px;font-size:14px" data-a="editp" data-p="'+p.id+'">Editar</button></td></tr>'}).join('')+'</table>'+(l.length?'':'<p>No hay productos todavía.</p>')+'</div>';
+    '<div class="card"><table><tr><th>Código</th><th>Producto</th><th>Categoría</th><th class="n">Hay</th><th></th></tr>'+l.map(function(p){return '<tr><td>'+h(p.codigo)+'</td><td>'+h(p.nombre)+(p.vida_util_meses?'<br><small>Caduca · vida útil '+p.vida_util_meses+' meses</small>':'')+'</td><td>'+h(catName(p.categoria_id))+'</td><td class="n '+(stock(p.id)<0?'neg':'')+'">'+num(stock(p.id))+' '+h(p.unidad)+'</td><td class="n"><button class="sec" style="min-height:38px;padding:4px 14px;font-size:14px" data-a="editp" data-p="'+p.id+'">Editar</button></td></tr>'}).join('')+'</table>'+(l.length?'':'<p>No hay productos todavía.</p>')+'</div>';
+}
+function parseFecha(v){
+  if(v===''||v==null)return '';
+  if(typeof v==='number'){var d=new Date(Math.round((v-25569)*86400)*1000);return d.getUTCFullYear()+'-'+p2(d.getUTCMonth()+1)+'-'+p2(d.getUTCDate())}
+  var s=String(v).trim(),m;
+  if(!s)return '';
+  if((m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)))return m[1]+'-'+p2(m[2])+'-'+p2(m[3]);
+  if((m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/)))return m[3]+'-'+p2(m[2])+'-'+p2(m[1]);
+  return null;
 }
 function leerExcel(file){
   var fr=new FileReader();
@@ -832,15 +948,24 @@ function leerExcel(file){
       var wb=XLSX.read(fr.result,{type:'array'});var ws=wb.Sheets[wb.SheetNames[0]];
       var rows=XLSX.utils.sheet_to_json(ws,{defval:''});
       function g(r,names){for(var k in r){var kk=k.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();if(names.indexOf(kk)>=0)return r[k]}return ''}
-      var out=[],err=[],seen={};
+      var out=[],err=[],seen={},vidaDeCod={};
       rows.forEach(function(r,i){
         var c=String(g(r,['codigo'])).trim(),n=String(g(r,['producto','nombre'])).trim(),cat=String(g(r,['categoria'])).trim(),u=String(g(r,['unidad'])).trim(),cn=g(r,['conteo fisico','conteo']);
-        if(!c&&!n&&!u&&cn==='')return;
+        var vv=g(r,['vida util (meses)','vida util','vida util en meses','vida']),lot=String(g(r,['lote'])).trim(),fb=g(r,['fecha de fabricacion','fabricacion']);
+        if(!c&&!n&&!u&&cn===''&&vv===''&&!lot&&fb==='')return;
         if(!c||!n||!u){err.push('Fila '+(i+2)+': falta código, producto o unidad');return}
-        if(seen[c]){err.push('Fila '+(i+2)+': código repetido '+c);return}
-        seen[c]=1;
+        var vn=null;
+        if(String(vv).trim()!==''){vn=Number(vv);if(!Number.isInteger(vn)||vn<1||vn>240){err.push('Fila '+(i+2)+': la vida útil debe ser de 1 a 240 meses');return}}
+        if(seen[c]){
+          if(!(vn||vidaDeCod[c])||!lot){err.push('Fila '+(i+2)+': código repetido '+c+' (solo se repite si el producto caduca y trae lote)');return}
+        }else{seen[c]=1;if(vn)vidaDeCod[c]=vn}
         if(cn!==''&&(isNaN(Number(cn))||Number(cn)<0)){err.push('Fila '+(i+2)+': conteo inválido');return}
-        out.push({codigo:c,nombre:n,categoria:cat,unidad:u,conteo:cn===''?'':String(Number(cn))});
+        var fecha=parseFecha(fb);
+        if(fecha===null){err.push('Fila '+(i+2)+': fecha de fabricación inválida (usa día/mes/año)');return}
+        var esLote=!!(vn||vidaDeCod[c]);
+        if(esLote&&cn!==''&&Number(cn)>0&&(!lot||!fecha)){err.push('Fila '+(i+2)+': '+c+' caduca, falta su lote y fecha de fabricación');return}
+        if(esLote&&fecha&&fecha>hoy()){err.push('Fila '+(i+2)+': la fecha de fabricación es futura');return}
+        out.push({codigo:c,nombre:n,categoria:cat,unidad:u,conteo:cn===''?'':String(Number(cn)),vida:vn?String(vn):'',lote:esLote?lot:'',fabricacion:esLote?fecha:''});
       });
       S.modal={t:'xl',rows:out,err:err};render();
     }catch(e){toast('No pude leer el archivo',true)}
@@ -856,7 +981,7 @@ async function subirExcel(){
   var d=r.data;S.modal=null;
   var c=await sb.from('categorias').select('*').order('nombre');S.cats=c.data||S.cats;
   await loadSuc();render();
-  toast(d.nuevos+' nuevos, '+(d.actualizados||0)+' actualizados, '+(d.asignados||0)+' ya existían y se asignaron, '+d.conteos+' conteos iniciales');
+  toast(d.nuevos+' nuevos, '+(d.actualizados||0)+' actualizados, '+(d.asignados||0)+' ya existían y se asignaron, '+d.conteos+' conteos iniciales'+(d.lotes?', '+d.lotes+' lotes':''));
 }
 function vUsers(){
   if(!S.users.length&&!S._ue) loadUsers();
@@ -897,7 +1022,7 @@ function vModal(){
   }else if(m.t==='pw'){
     o+='<h2>'+h(m.titulo)+'</h2><p>Usuario: <b>'+h(m.usuario)+'</b><br>Contraseña temporal (se muestra una sola vez, entrégasela en persona):</p><div class="pw">'+h(m.pw)+'</div><p>Al entrar, el sistema le pedirá crear su propia contraseña.</p><button style="width:100%" data-a="mx">Listo</button>';
   }else if(m.t==='newp'){
-    o+='<h2>Nuevo producto</h2><label>Código</label><input id="np_c"><label>Nombre</label><input id="np_n"><label>Categoría</label><select id="np_k"><option value="">Sin categoría</option>'+S.cats.map(function(c){return '<option value="'+c.id+'">'+h(c.nombre)+'</option>'}).join('')+'</select><label>Unidad</label><input id="np_u" placeholder="pza, caja, kg…">';
+    o+='<h2>Nuevo producto</h2><label>Código</label><input id="np_c"><label>Nombre</label><input id="np_n"><label>Categoría</label><select id="np_k"><option value="">Sin categoría</option>'+S.cats.map(function(c){return '<option value="'+c.id+'">'+h(c.nombre)+'</option>'}).join('')+'</select><label>Unidad</label><input id="np_u" placeholder="pza, caja, kg…"><label>Vida útil en meses (solo si el producto caduca)</label><input id="np_v" type="number" inputmode="numeric" min="1" max="240" placeholder="Vacío = no caduca">';
     if(isNac()) o+='<label>Sucursales donde aplica</label>'+S.sucs.map(function(s){return '<label style="font-weight:600;display:flex;gap:10px;align-items:center"><input type="checkbox" style="width:24px;min-height:24px" class="np_s" value="'+s.id+'"'+(s.id===S.suc?' checked':'')+'>'+h(s.nombre)+'</label>'}).join('');
     o+='<div class="row" style="margin-top:16px"><button class="sec" data-a="mx">Cancelar</button><button data-a="npok">Guardar</button></div>';
   }else if(m.t==='newu'){
@@ -906,7 +1031,7 @@ function vModal(){
     o+='<h2>Nueva sucursal</h2><label>Estado</label><select id="ns_e">'+S.estados.map(function(e){return '<option value="'+e.id+'">'+h(e.nombre)+'</option>'}).join('')+'</select><label>Nombre de la sucursal</label><input id="ns_n"><div class="row" style="margin-top:16px"><button class="sec" data-a="mx">Cancelar</button><button data-a="nsok">Crear</button></div>';
   }else if(m.t==='editp'){
     var ep=S.prods.find(function(x){return x.id===m.id})||{};
-    o+='<h2>Editar producto</h2><label>Código</label><input id="ep_c" value="'+h(ep.codigo)+'"><label>Nombre</label><input id="ep_n" value="'+h(ep.nombre)+'"><label>Categoría</label><select id="ep_k"><option value="">Sin categoría</option>'+S.cats.map(function(c){return '<option value="'+c.id+'"'+(c.id===ep.categoria_id?' selected':'')+'>'+h(c.nombre)+'</option>'}).join('')+'</select><label>Unidad</label><input id="ep_u" value="'+h(ep.unidad)+'"><p style="margin-top:12px;font-size:13px">El historial de movimientos se conserva aunque cambies el código, el nombre o la unidad.</p><div class="row" style="margin-top:8px"><button class="sec" data-a="mx">Cancelar</button><button data-a="epok">Guardar cambios</button></div>';
+    o+='<h2>Editar producto</h2><label>Código</label><input id="ep_c" value="'+h(ep.codigo)+'"><label>Nombre</label><input id="ep_n" value="'+h(ep.nombre)+'"><label>Categoría</label><select id="ep_k"><option value="">Sin categoría</option>'+S.cats.map(function(c){return '<option value="'+c.id+'"'+(c.id===ep.categoria_id?' selected':'')+'>'+h(c.nombre)+'</option>'}).join('')+'</select><label>Unidad</label><input id="ep_u" value="'+h(ep.unidad)+'"><label>Vida útil en meses (vacío = no caduca)</label><input id="ep_v" type="number" inputmode="numeric" min="1" max="240" value="'+h(ep.vida_util_meses||'')+'"><small>Los lotes ya registrados conservan su fecha de caducidad.</small><p style="margin-top:12px;font-size:13px">El historial de movimientos se conserva aunque cambies el código, el nombre o la unidad.</p><div class="row" style="margin-top:8px"><button class="sec" data-a="mx">Cancelar</button><button data-a="epok">Guardar cambios</button></div>';
   }else if(m.t==='newc'){
     o+='<h2>Nueva categoría</h2><label>Nombre</label><input id="nc_n" placeholder="ej. Perfiles"><div class="row" style="margin-top:16px"><button class="sec" data-a="mx">Cancelar</button><button data-a="ncok">Crear</button></div>';
   }else if(m.t==='newe'){
@@ -954,7 +1079,9 @@ document.addEventListener('click',async function(ev){
   if(a==='epok'){
     var ec=$('#ep_c').value.trim(),en2=$('#ep_n').value.trim(),eu=$('#ep_u').value.trim(),ek=$('#ep_k').value||null;
     if(!ec||!en2||!eu){toast('Falta código, nombre o unidad',true);return}
-    var re=await sb.rpc('editar_producto',{p_id:S.modal.id,p_codigo:ec,p_nombre:en2,p_unidad:eu,p_cat:ek});
+    var ev=$('#ep_v').value.trim(),evn=ev?Number(ev):null;
+    if(ev&&(!Number.isInteger(evn)||evn<1||evn>240)){toast('La vida útil es de 1 a 240 meses',true);return}
+    var re=await sb.rpc('editar_producto',{p_id:S.modal.id,p_codigo:ec,p_nombre:en2,p_unidad:eu,p_cat:ek,p_vida:evn});
     if(re.error){toast(re.error.message,true);return}
     S.modal=null;S._pcOk=0;await loadSuc();render();toast('Producto actualizado');return;
   }
@@ -965,7 +1092,9 @@ document.addEventListener('click',async function(ev){
     if(!c||!n||!u){toast('Falta código, nombre o unidad',true);return}
     var ids=isNac()?Array.prototype.map.call(document.querySelectorAll('.np_s:checked'),function(x){return x.value}):[S.suc];
     if(!ids.length){toast('Elige al menos una sucursal',true);return}
-    var r=await sb.rpc('crear_producto',{p_codigo:c,p_nombre:n,p_unidad:u,p_cat:k,p_sucs:ids});
+    var nv=$('#np_v').value.trim(),nvn=nv?Number(nv):null;
+    if(nv&&(!Number.isInteger(nvn)||nvn<1||nvn>240)){toast('La vida útil es de 1 a 240 meses',true);return}
+    var r=await sb.rpc('crear_producto',{p_codigo:c,p_nombre:n,p_unidad:u,p_cat:k,p_sucs:ids,p_vida:nvn});
     if(r.error){toast(r.error.message,true);return}
     S.modal=null;await loadSuc();render();toast('Producto agregado');return;
   }
@@ -1010,6 +1139,8 @@ document.addEventListener('input',function(ev){
   else if(t.id==='autorizo')S.autorizo=t.value;
   else if(t.dataset&&t.dataset.qi!==undefined){var v=Number(t.value);S.cart[t.dataset.qi].q=v>0?v:0}
   else if(t.dataset&&t.dataset.ci!==undefined)S.cn[t.dataset.ci]=t.value;
+  else if(t.dataset&&t.dataset.li!==undefined)S.cart[t.dataset.li].lote=t.value;
+  else if(t.dataset&&t.dataset.fi!==undefined)S.cart[t.dataset.fi].fab=t.value;
   else if(t.id==='cm')S.cm=t.value;
   else if(t.id==='ca')S.ca=t.value;
   else if(t.id==='adjn')S.adjN=t.value;
@@ -1019,7 +1150,7 @@ document.addEventListener('input',function(ev){
 document.addEventListener('change',function(ev){
   var t=ev.target;
   if(t.id==='xl'&&t.files[0])leerExcel(t.files[0]);
-  if(t.id==='adjn'||t.dataset&&(t.dataset.qi!==undefined||t.dataset.ci!==undefined))render();
+  if(t.id==='adjn'||t.dataset&&(t.dataset.qi!==undefined||t.dataset.ci!==undefined||t.dataset.fi!==undefined))render();
 });
 document.addEventListener('keydown',function(ev){if(ev.key==='Escape'&&S.modal&&!S.busy){S.modal=null;render()}
   if(ev.key==='Enter'&&(ev.target.id==='p'||ev.target.id==='u'))login()});
