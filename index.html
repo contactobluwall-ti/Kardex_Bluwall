@@ -1142,7 +1142,7 @@ function vUsers(){
   if(!S.users.length&&!S._ue) loadUsers();
   if(S._ue&&!S.users.length) return '<div class="card">Esta sección necesita internet.</div>';
   var o='<div class="row" style="margin-bottom:10px"><button data-a="newu">Nuevo usuario</button></div><div class="card"><table><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Sucursal</th><th></th></tr>';
-  o+=S.users.map(function(u){return '<tr><td>'+h(u.nombre)+(u.activo?'':' <span class="tag" style="background:#fdecea;color:var(--r)">Inactivo</span>')+'</td><td>'+h(u.usuario||'(correo)')+'</td><td>'+(u.rol==='admin'?'Administrador':'Almacenista')+'</td><td>'+h(u.sucursal_id?sucNombre(u.sucursal_id):'Nacional')+'</td><td style="white-space:nowrap">'+(u.user_id===S.sess.user.id?'':'<button class="sec" style="min-height:40px;padding:6px 10px" data-a="reset" data-u="'+u.user_id+'">Nueva contraseña</button> <button class="sec" style="min-height:40px;padding:6px 10px" data-a="act" data-u="'+u.user_id+'" data-v="'+(u.activo?0:1)+'">'+(u.activo?'Desactivar':'Activar')+'</button>')+'</td></tr>'}).join('')+'</table></div>';
+  o+=S.users.map(function(u){return '<tr><td>'+h(u.nombre)+(u.activo?'':' <span class="tag" style="background:#fdecea;color:var(--r)">Inactivo</span>')+'</td><td>'+h(u.usuario||'(correo)')+'</td><td>'+(u.rol==='admin'?'Administrador':'Almacenista')+'</td><td>'+h(u.sucursal_id?sucNombre(u.sucursal_id):'Nacional')+'</td><td style="white-space:nowrap">'+(u.user_id===S.sess.user.id?'':'<button class="sec" style="min-height:40px;padding:6px 10px" data-a="editu" data-u="'+u.user_id+'">Editar</button> <button class="sec" style="min-height:40px;padding:6px 10px" data-a="reset" data-u="'+u.user_id+'">Nueva contraseña</button> <button class="sec" style="min-height:40px;padding:6px 10px" data-a="act" data-u="'+u.user_id+'" data-v="'+(u.activo?0:1)+'">'+(u.activo?'Desactivar':'Activar')+'</button> <button class="sec red" style="min-height:40px;padding:6px 10px" data-a="delu" data-u="'+u.user_id+'">Eliminar</button>')+'</td></tr>'}).join('')+'</table></div>';
   return o;
 }
 async function loadUsers(){
@@ -1182,6 +1182,9 @@ function vModal(){
     o+='<div class="row" style="margin-top:16px"><button class="sec" data-a="mx">Cancelar</button><button data-a="npok">Guardar</button></div>';
   }else if(m.t==='newu'){
     o+='<h2>Nuevo usuario</h2><label>Nombre completo</label><input id="nu_n"><label>Usuario (para entrar)</label><input id="nu_u" autocapitalize="none" placeholder="ej. jperez"><label>Rol</label><select id="nu_r"><option value="almacenista">Almacenista</option>'+(isNac()?'<option value="admin">Administrador</option>':'')+'</select><label>Sucursal</label><select id="nu_s">'+(isNac()?'<option value="">Nacional (todas)</option>':'')+S.sucs.filter(function(s){return isNac()||s.id===S.perfil.sucursal_id}).map(function(s){return '<option value="'+s.id+'"'+(s.id===S.suc?' selected':'')+'>'+h(s.nombre)+'</option>'}).join('')+'</select><div class="row" style="margin-top:16px"><button class="sec" data-a="mx">Cancelar</button><button data-a="nuok"'+(S.busy?' disabled':'')+'>Crear</button></div>';
+  }else if(m.t==='editu'){
+    var eu=S.users.find(function(x){return x.user_id===m.id})||{};
+    o+='<h2>Editar usuario</h2><label>Nombre completo</label><input id="eu_n" value="'+h(eu.nombre||'')+'"><label>Usuario (para entrar)</label><input id="eu_u" autocapitalize="none" value="'+h(eu.usuario||'')+'">'+(isNac()?'<label>Rol</label><select id="eu_r"><option value="almacenista"'+(eu.rol==='admin'?'':' selected')+'>Almacenista</option><option value="admin"'+(eu.rol==='admin'?' selected':'')+'>Administrador</option></select><label>Sucursal</label><select id="eu_s"><option value=""'+(eu.sucursal_id?'':' selected')+'>Nacional (todas)</option>'+S.sucs.map(function(x){return '<option value="'+x.id+'"'+(x.id===eu.sucursal_id?' selected':'')+'>'+h(x.nombre)+'</option>'}).join('')+'</select>':'')+'<p style="font-size:13px;margin-top:12px">Lo que ya registró se conserva con su nombre. Si cambias el usuario, entra con el nuevo.</p><div class="row" style="margin-top:8px"><button class="sec" data-a="mx">Cancelar</button><button data-a="euok"'+(S.busy?' disabled':'')+'>Guardar cambios</button></div>';
   }else if(m.t==='news'){
     o+='<h2>Nueva sucursal</h2><label>Estado</label><select id="ns_e">'+S.estados.map(function(e){return '<option value="'+e.id+'">'+h(e.nombre)+'</option>'}).join('')+'</select><label>Nombre de la sucursal</label><input id="ns_n"><div class="row" style="margin-top:16px"><button class="sec" data-a="mx">Cancelar</button><button data-a="nsok">Crear</button></div>';
   }else if(m.t==='editp'){
@@ -1200,7 +1203,7 @@ document.addEventListener('click',async function(ev){
   if(ev.target.dataset&&ev.target.dataset.bg&&S.modal&&!S.busy){S.modal=null;return render()}
   var el=ev.target.closest('[data-a]');if(!el)return;
   var a=el.dataset.a;
-  if(['epok','ncok','xlok','npok','nuok','reset','act','nsok','neok','ver','cambiar'].indexOf(a)>=0&&!online()){toast('Esto necesita internet. Los registros del almacén sí funcionan sin conexión.',true);return}
+  if(['epok','ncok','xlok','npok','nuok','euok','delu','reset','act','nsok','neok','ver','cambiar'].indexOf(a)>=0&&!online()){toast('Esto necesita internet. Los registros del almacén sí funcionan sin conexión.',true);return}
   if(a==='login')return login();
   if(a==='cambiar')return cambiar();
   if(a==='logout')return logout();
@@ -1268,6 +1271,23 @@ document.addEventListener('click',async function(ev){
     S.busy=true;var d=await callUsr({accion:'crear',nombre:nom,usuario:us,rol:ro,sucursal_id:su});S.busy=false;
     if(d){S.users=[];S.modal={t:'pw',titulo:'Usuario creado',usuario:us,pw:d.password||d.password_temporal||d.temp||''}}
     return render();
+  }
+  if(a==='editu'){S.modal={t:'editu',id:el.dataset.u};return render()}
+  if(a==='euok'){
+    if(S.busy)return;
+    var en=$('#eu_n').value.trim(),eus=$('#eu_u').value.trim().toLowerCase(),er=$('#eu_r'),es=$('#eu_s');
+    if(!en||!eus){toast('Falta nombre o usuario',true);return}
+    if(er&&er.value==='almacenista'&&!es.value){toast('El almacenista necesita sucursal',true);return}
+    S.busy=true;var d4=await callUsr({accion:'editar',user_id:S.modal.id,nombre:en,usuario:eus,rol:er?er.value:undefined,sucursal_id:es?(es.value||null):undefined});S.busy=false;
+    if(d4){S.users=[];S.modal=null;toast('Usuario actualizado')}
+    return render();
+  }
+  if(a==='delu'){
+    var du=S.users.find(function(x){return x.user_id===el.dataset.u})||{};
+    if(!confirm('¿Eliminar a '+(du.nombre||'este usuario')+'? Si ya registró movimientos no se podrá eliminar; en ese caso usa Desactivar.'))return;
+    var d5=await callUsr({accion:'eliminar',user_id:el.dataset.u});
+    if(d5){S.users=[];toast('Usuario eliminado');render()}
+    return;
   }
   if(a==='reset'){
     if(!confirm('¿Generar una contraseña nueva para este usuario?'))return;
