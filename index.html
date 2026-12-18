@@ -148,7 +148,7 @@ var MOTIVOS_MERMA = ['Daño','Caducidad','Robo o extravío','Otro'];
 var MOTIVOS_AJUSTE = ['Conteo físico','Corrección de captura','Otro'];
 
 var S = { sess:null, perfil:null, sucs:[], estados:[], cats:[], suc:null, view:'home', prods:[], ex:{}, last:{}, movs:[],
-  q:'', cat:'', cart:[], tipo:null, folio:'', motivo:'', autorizo:'', modal:null, busy:false, users:[], adm:'resumen', dia:null, adjP:null, adjN:'', adjM:'', adjA:'', conteos:[], ver:{}, cn:{}, cm:'', ca:'', lotes:[], exl:{}, surs:[], sv:null, se:{}, scli:'' };
+  q:'', cat:'', cart:[], tipo:null, folio:'', motivo:'', autorizo:'', modal:null, busy:false, users:[], adm:'resumen', dia:null, adjP:null, adjN:'', adjM:'', adjA:'', conteos:[], ver:{}, cn:{}, cm:'', ca:'', lotes:[], exl:{}, surs:[], sv:null, se:{}, sl:{}, scli:'' };
 
 function $(s){return document.querySelector(s)}
 function h(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -278,6 +278,25 @@ function cadRows(){
   lotesAll().forEach(function(l){var st=loteStock(l.id);if(st<=0)return;var p=prodDe(l.producto_id);if(!p)return;out.push({l:l,p:p,s:st,d:diasPara(l.caduca)})});
   return out.sort(function(a,b){return a.d-b.d});
 }
+function sinLote(){
+  var out=[];
+  S.prods.forEach(function(p){if(!p.vida_util_meses)return;var q=stock(p.id);lotesDe(p.id).forEach(function(l){q-=loteStock(l.id)});if(q>0)out.push({p:p,q:q})});
+  return out;
+}
+async function saveSinLote(pid){
+  var d=S.sl[pid]||{},lo=(d.l||'').trim(),fb=d.f||'';
+  if(!lo||!fb){toast('Escribe el lote y la fecha de fabricación',true);return}
+  if(fb>hoy()){toast('La fecha de fabricación es futura',true);return}
+  if(!online()){toast('Llenar el lote necesita internet',true);return}
+  var x=sinLote().find(function(r){return r.p.id===pid});if(!x)return;
+  var r=await sb.rpc('asignar_lote',{p_sucursal:S.suc,p_producto:pid,p_lote:lo,p_fab:fb,p_qty:x.q});
+  if(r.error){toast('No se pudo guardar: '+r.error.message,true);return}
+  delete S.sl[pid];await loadSuc();render();toast('Lote guardado');
+}
+function cardSinLote(){
+  var l=sinLote();if(!l.length)return '';
+  return '<div class="card" style="border-left:4px solid #E0B040"><h3>Falta lote y fecha de fabricación ('+l.length+')</h3><p>Estos productos caducan y se cargaron sin lote. Escribe el lote y la fecha que trae el empaque.</p>'+l.map(function(r){var d=S.sl[r.p.id]||{};return '<div style="padding:12px 0;border-top:1px solid #E9EFF1"><b>'+h(r.p.codigo)+'</b> '+h(r.p.nombre)+'<br><small>Hay '+num(r.q)+' '+h(r.p.unidad)+' sin lote</small><div class="row" style="margin-top:8px;align-items:flex-end"><div><label>Lote</label><input data-sl="'+r.p.id+'" data-k="l" value="'+h(d.l||'')+'" autocapitalize="characters" placeholder="Ej. L-2506"></div><div><label>Fabricación</label><input type="date" data-sl="'+r.p.id+'" data-k="f" max="'+hoy()+'" value="'+h(d.f||'')+'"></div><div style="flex:none"><button data-a="slok" data-p="'+r.p.id+'">Guardar</button></div></div></div>'}).join('')+'</div>';
+}
 function cadAlertas(){return cadRows().filter(function(r){return r.d<=45})}
 function hayCad(){return S.prods.some(function(p){return p.vida_util_meses})}
 function tablaCad(rows){
@@ -287,6 +306,7 @@ function vCad(sinBack){
   var all=cadRows(),al=all.filter(function(r){return r.d<=45});
   var o=(sinBack?'':back())+'<h2>Caducidades</h2><p>Aviso <b>por vencer</b> a 45 días, <b>vence pronto</b> a 30 días y <b>vencido</b> cuando ya pasó la fecha. Siempre sale primero el lote más viejo.</p>';
   if(!hayCad())return o+'<div class="card">Ningún producto de esta sucursal maneja caducidad. Se activa dándole vida útil al producto.</div>';
+  o+=cardSinLote();
   o+='<div class="kpi"><div><b class="'+(all.filter(function(r){return r.d<0}).length?'neg':'')+'">'+all.filter(function(r){return r.d<0}).length+'</b>vencidos</div><div><b>'+all.filter(function(r){return r.d>=0&&r.d<=30}).length+'</b>vencen en 30 días o menos</div><div><b>'+all.filter(function(r){return r.d>30&&r.d<=45}).length+'</b>por vencer (31 a 45 días)</div><div><b>'+all.filter(function(r){return r.d>45}).length+'</b>vigentes</div></div>';
   if(!all.length)return o+'<div class="card">No hay lotes con existencia.</div>';
   return o+tablaCad(all);
@@ -526,7 +546,7 @@ function vAlm(){
     '<button class="tile" data-a="go" data-v="sem"><div class="o">Movimientos de la semana</div><span>De lunes a domingo, día por día</span></button>'+
     '<button class="tile" data-a="go" data-v="fol"><div class="o">Folios</div><span>Devoluciones y cancelaciones</span></button>'+
     '<button class="tile a" data-a="go" data-v="cc"><div class="o">Conteo del día</div><span>'+ccPend()+'</span></button>'+
-    '<button class="tile" data-a="go" data-v="aj"><div class="o">Ajustar cantidad</div><span>Cuando el conteo físico no coincide</span></button>'+(hayCad()?'<button class="tile" data-a="go" data-v="cad"><div class="o">Caducidades</div><span>'+(cadAlertas().length?cadAlertas().length+' lote(s) por vencer o vencidos':'Todo vigente')+'</span></button>':'')+'</div><div style="margin-top:22px"><button class="sec" data-a="resp">Descargar respaldo en Excel</button></div>';
+    '<button class="tile" data-a="go" data-v="aj"><div class="o">Ajustar cantidad</div><span>Cuando el conteo físico no coincide</span></button>'+(hayCad()?'<button class="tile" data-a="go" data-v="cad"><div class="o">Caducidades</div><span>'+(sinLote().length?sinLote().length+' producto(s) sin lote por llenar':cadAlertas().length?cadAlertas().length+' lote(s) por vencer o vencidos':'Todo vigente')+'</span></button>':'')+'</div><div style="margin-top:22px"><button class="sec" data-a="resp">Descargar respaldo en Excel</button></div>';
   if(v==='reg') return vReg();
   if(v==='ex') return vEx();
   if(v==='hist') return vHist();
@@ -1083,7 +1103,7 @@ function leerExcel(file){
       var wb=XLSX.read(fr.result,{type:'array'});var ws=wb.Sheets[wb.SheetNames[0]];
       var rows=XLSX.utils.sheet_to_json(ws,{defval:''});
       function g(r,names){for(var k in r){var kk=k.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();if(names.indexOf(kk)>=0)return r[k]}return ''}
-      var out=[],err=[],seen={},vidaDeCod={};
+      var out=[],err=[],seen={},vidaDeCod={},pend=0;
       rows.forEach(function(r,i){
         var c=String(g(r,['codigo'])).trim(),n=String(g(r,['producto','nombre'])).trim(),cat=String(g(r,['categoria'])).trim(),u=String(g(r,['unidad'])).trim(),cn=g(r,['conteo fisico','conteo']);
         var vv=g(r,['vida util (meses)','vida util','vida util en meses','vida']),lot=String(g(r,['lote'])).trim(),fb=g(r,['fecha de fabricacion','fabricacion']);
@@ -1098,11 +1118,11 @@ function leerExcel(file){
         var fecha=parseFecha(fb);
         if(fecha===null){err.push('Fila '+(i+2)+': fecha de fabricación inválida (usa día/mes/año)');return}
         var esLote=!!(vn||vidaDeCod[c]);
-        if(esLote&&cn!==''&&Number(cn)>0&&(!lot||!fecha)){err.push('Fila '+(i+2)+': '+c+' caduca, falta su lote y fecha de fabricación');return}
+        if(esLote&&cn!==''&&Number(cn)>0&&(!lot||!fecha))pend++;
         if(esLote&&fecha&&fecha>hoy()){err.push('Fila '+(i+2)+': la fecha de fabricación es futura');return}
         out.push({codigo:c,nombre:n,categoria:cat,unidad:u,conteo:cn===''?'':String(Number(cn)),vida:vn?String(vn):'',lote:esLote?lot:'',fabricacion:esLote?fecha:''});
       });
-      S.modal={t:'xl',rows:out,err:err};render();
+      S.modal={t:'xl',rows:out,err:err,pend:pend};render();
     }catch(e){toast('No pude leer el archivo',true)}
   };
   fr.readAsArrayBuffer(file);
@@ -1116,7 +1136,7 @@ async function subirExcel(){
   var d=r.data;S.modal=null;
   var c=await sb.from('categorias').select('*').order('nombre');S.cats=c.data||S.cats;
   await loadSuc();render();
-  toast(d.nuevos+' nuevos, '+(d.actualizados||0)+' actualizados, '+(d.asignados||0)+' ya existían y se asignaron, '+d.conteos+' conteos iniciales'+(d.lotes?', '+d.lotes+' lotes':''));
+  toast(d.nuevos+' nuevos, '+(d.actualizados||0)+' actualizados, '+(d.asignados||0)+' ya existían y se asignaron, '+d.conteos+' conteos iniciales'+(d.lotes?', '+d.lotes+' lotes':'')+(d.pendientes?', '+d.pendientes+' con lote pendiente':''));
 }
 function vUsers(){
   if(!S.users.length&&!S._ue) loadUsers();
@@ -1153,7 +1173,7 @@ function vBit(){
 function vModal(){
   var m=S.modal,o='<div class="modal" data-bg="1"><div><button class="x" data-a="mx" aria-label="Cerrar">&times;</button>';
   if(m.t==='xl'){
-    o+='<h2>Revisar carga</h2><p><b>'+m.rows.length+'</b> productos listos para <b>'+h(sucNombre(S.suc))+'</b>.</p>'+(m.err.length?'<div class="warn">'+m.err.slice(0,8).map(h).join('<br>')+(m.err.length>8?'<br>…':'')+'<br>Esas filas se omiten.</div>':'')+'<p>El conteo físico solo se toma como inventario inicial en productos que aún no tienen movimientos.</p><div class="row"><button class="sec" data-a="mx">Cancelar</button><button data-a="xlok"'+(m.rows.length&&!S.busy?'':' disabled')+'>'+(S.busy?'Cargando…':'Cargar')+'</button></div>';
+    o+='<h2>Revisar carga</h2><p><b>'+m.rows.length+'</b> productos listos para <b>'+h(sucNombre(S.suc))+'</b>.</p>'+(m.pend?'<div class="warn" style="background:#FFF6DC;border-color:#E0B040;color:#6b4e00">'+m.pend+' producto(s) caducan y no traen lote o fecha de fabricación. Se cargan igual y quedan pendientes: el almacenista los llena en Caducidades.</div>':'')+(m.err.length?'<div class="warn">'+m.err.slice(0,8).map(h).join('<br>')+(m.err.length>8?'<br>…':'')+'<br>Esas filas se omiten.</div>':'')+'<p>El conteo físico solo se toma como inventario inicial en productos que aún no tienen movimientos.</p><div class="row"><button class="sec" data-a="mx">Cancelar</button><button data-a="xlok"'+(m.rows.length&&!S.busy?'':' disabled')+'>'+(S.busy?'Cargando…':'Cargar')+'</button></div>';
   }else if(m.t==='pw'){
     o+='<h2>'+h(m.titulo)+'</h2><p>Usuario: <b>'+h(m.usuario)+'</b><br>Contraseña temporal (se muestra una sola vez, entrégasela en persona):</p><div class="pw">'+h(m.pw)+'</div><p>Al entrar, el sistema le pedirá crear su propia contraseña.</p><button style="width:100%" data-a="mx">Listo</button>';
   }else if(m.t==='newp'){
@@ -1199,6 +1219,7 @@ document.addEventListener('click',async function(ev){
   if(a==='surent'){if(S.busy)return;S.busy=true;await saveEntrega();S.busy=false;return render()}
   if(a==='surok'){if(S.busy)return;S.busy=true;await saveSurtido();S.busy=false;return render()}
   if(a==='surcan')return cancelarSurtido(el.dataset.id);
+  if(a==='slok'){if(S.busy)return;S.busy=true;await saveSinLote(el.dataset.p);S.busy=false;return render()}
   if(a==='hist'){S.adjP=el.dataset.p;S.view='hist';return render()}
   if(a==='cancel')return cancelar(el.dataset.f);
   if(a==='adjp'){S.adjP=el.dataset.p;S.adjN='';return render()}
@@ -1278,6 +1299,7 @@ document.addEventListener('input',function(ev){
   else if(t.id==='folio')S.folio=t.value;
   else if(t.id==='scli')S.scli=t.value;
   else if(t.dataset&&t.dataset.ei!==undefined)S.se[t.dataset.ei]=t.value;
+  else if(t.dataset&&t.dataset.sl!==undefined){var sd=S.sl[t.dataset.sl]=S.sl[t.dataset.sl]||{};sd[t.dataset.k]=t.value}
   else if(t.id==='motivo')S.motivo=t.value;
   else if(t.id==='autorizo')S.autorizo=t.value;
   else if(t.dataset&&t.dataset.qi!==undefined){var v=Number(t.value);S.cart[t.dataset.qi].q=v>0?v:0}
