@@ -549,7 +549,7 @@ function vProds(){
   var l=filtered().slice(0,200);
   return '<div class="card"><h3>Cargar productos desde Excel</h3><p>Sirve para la primera carga de <b>'+h(sucNombre(S.suc))+'</b>. Usa la plantilla (Código, Producto, Categoría, Unidad, Conteo físico). Las categorías que escribas en el archivo se crean solas.</p><div class="row" style="margin-bottom:10px"><a class="btn" style="text-decoration:none;text-align:center;display:flex;align-items:center;justify-content:center" href="Plantilla_Carga_Productos.xlsx" download>Descargar plantilla de Excel</a></div><input type="file" id="xl" accept=".xlsx,.xls"></div>'+
     '<div class="row" style="margin-bottom:10px"><button data-a="newp">Agregar un producto</button><button class="sec" data-a="newc">Nueva categoría</button></div><input id="q" value="'+h(S.q)+'" placeholder="Buscar por código o nombre">'+chips()+
-    '<div class="card"><table><tr><th>Código</th><th>Producto</th><th>Categoría</th><th class="n">Hay</th></tr>'+l.map(function(p){return '<tr><td>'+h(p.codigo)+'</td><td>'+h(p.nombre)+'</td><td>'+h(catName(p.categoria_id))+'</td><td class="n '+(stock(p.id)<0?'neg':'')+'">'+num(stock(p.id))+' '+h(p.unidad)+'</td></tr>'}).join('')+'</table>'+(l.length?'':'<p>No hay productos todavía.</p>')+'</div>';
+    '<div class="card"><table><tr><th>Código</th><th>Producto</th><th>Categoría</th><th class="n">Hay</th><th></th></tr>'+l.map(function(p){return '<tr><td>'+h(p.codigo)+'</td><td>'+h(p.nombre)+'</td><td>'+h(catName(p.categoria_id))+'</td><td class="n '+(stock(p.id)<0?'neg':'')+'">'+num(stock(p.id))+' '+h(p.unidad)+'</td><td class="n"><button class="sec" style="min-height:38px;padding:4px 14px;font-size:14px" data-a="editp" data-p="'+p.id+'">Editar</button></td></tr>'}).join('')+'</table>'+(l.length?'':'<p>No hay productos todavía.</p>')+'</div>';
 }
 function leerExcel(file){
   var fr=new FileReader();
@@ -627,6 +627,9 @@ function vModal(){
     o+='<h2>Nuevo usuario</h2><label>Nombre completo</label><input id="nu_n"><label>Usuario (para entrar)</label><input id="nu_u" autocapitalize="none" placeholder="ej. jperez"><label>Rol</label><select id="nu_r"><option value="almacenista">Almacenista</option>'+(isNac()?'<option value="admin">Administrador</option>':'')+'</select><label>Sucursal</label><select id="nu_s">'+(isNac()?'<option value="">Nacional (todas)</option>':'')+S.sucs.filter(function(s){return isNac()||s.id===S.perfil.sucursal_id}).map(function(s){return '<option value="'+s.id+'"'+(s.id===S.suc?' selected':'')+'>'+h(s.nombre)+'</option>'}).join('')+'</select><div class="row" style="margin-top:16px"><button class="sec" data-a="mx">Cancelar</button><button data-a="nuok"'+(S.busy?' disabled':'')+'>Crear</button></div>';
   }else if(m.t==='news'){
     o+='<h2>Nueva sucursal</h2><label>Estado</label><select id="ns_e">'+S.estados.map(function(e){return '<option value="'+e.id+'">'+h(e.nombre)+'</option>'}).join('')+'</select><label>Nombre de la sucursal</label><input id="ns_n"><div class="row" style="margin-top:16px"><button class="sec" data-a="mx">Cancelar</button><button data-a="nsok">Crear</button></div>';
+  }else if(m.t==='editp'){
+    var ep=S.prods.find(function(x){return x.id===m.id})||{};
+    o+='<h2>Editar producto</h2><label>Código</label><input id="ep_c" value="'+h(ep.codigo)+'"><label>Nombre</label><input id="ep_n" value="'+h(ep.nombre)+'"><label>Categoría</label><select id="ep_k"><option value="">Sin categoría</option>'+S.cats.map(function(c){return '<option value="'+c.id+'"'+(c.id===ep.categoria_id?' selected':'')+'>'+h(c.nombre)+'</option>'}).join('')+'</select><label>Unidad</label><input id="ep_u" value="'+h(ep.unidad)+'"><p style="margin-top:12px;font-size:13px">El historial de movimientos se conserva aunque cambies el código, el nombre o la unidad.</p><div class="row" style="margin-top:8px"><button class="sec" data-a="mx">Cancelar</button><button data-a="epok">Guardar cambios</button></div>';
   }else if(m.t==='newc'){
     o+='<h2>Nueva categoría</h2><label>Nombre</label><input id="nc_n" placeholder="ej. Perfiles"><div class="row" style="margin-top:16px"><button class="sec" data-a="mx">Cancelar</button><button data-a="ncok">Crear</button></div>';
   }else if(m.t==='newe'){
@@ -666,6 +669,14 @@ document.addEventListener('click',async function(ev){
   if(a==='news'){S.modal={t:'news'};return render()}
   if(a==='newe'){S.modal={t:'newe'};return render()}
   if(a==='newc'){S.modal={t:'newc'};return render()}
+  if(a==='editp'){S.modal={t:'editp',id:el.dataset.p};return render()}
+  if(a==='epok'){
+    var ec=$('#ep_c').value.trim(),en2=$('#ep_n').value.trim(),eu=$('#ep_u').value.trim(),ek=$('#ep_k').value||null;
+    if(!ec||!en2||!eu){toast('Falta código, nombre o unidad',true);return}
+    var re=await sb.rpc('editar_producto',{p_id:S.modal.id,p_codigo:ec,p_nombre:en2,p_unidad:eu,p_cat:ek});
+    if(re.error){toast(re.error.message,true);return}
+    S.modal=null;await loadSuc();render();toast('Producto actualizado');return;
+  }
   if(a==='ncok'){var cn=$('#nc_n').value.trim();if(!cn){toast('Escribe el nombre',true);return}if(S.cats.some(function(c){return c.nombre.toLowerCase()===cn.toLowerCase()})){toast('Esa categoría ya existe',true);return}var rc=await sb.from('categorias').insert({nombre:cn}).select('*').single();if(rc.error){toast('Error: '+rc.error.message,true);return}S.cats.push(rc.data);S.cats.sort(function(a,b){return a.nombre.localeCompare(b.nombre)});S.modal=null;render();toast('Categoría creada');return}
   if(a==='xlok')return subirExcel();
   if(a==='npok'){
