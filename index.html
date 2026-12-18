@@ -445,7 +445,7 @@ function vAlm(){
     '<button class="tile" data-a="go" data-v="sem"><div class="o">Movimientos de la semana</div><span>De lunes a domingo, día por día</span></button>'+
     '<button class="tile" data-a="go" data-v="fol"><div class="o">Folios</div><span>Devoluciones y cancelaciones</span></button>'+
     '<button class="tile a" data-a="go" data-v="cc"><div class="o">Conteo del día</div><span>'+ccPend()+'</span></button>'+
-    '<button class="tile" data-a="go" data-v="aj"><div class="o">Ajustar cantidad</div><span>Cuando el conteo físico no coincide</span></button></div>';
+    '<button class="tile" data-a="go" data-v="aj"><div class="o">Ajustar cantidad</div><span>Cuando el conteo físico no coincide</span></button></div><div style="margin-top:22px"><button class="sec" data-a="resp">Descargar respaldo en Excel</button></div>';
   if(v==='reg') return vReg();
   if(v==='ex') return vEx();
   if(v==='hist') return vHist();
@@ -669,6 +669,48 @@ function ccStats(){
   return {n:n,ok:ok,acc:acc,ub:ub,cov:cov};
 }
 
+/* ----- respaldo en Excel (almacenista y administrador) ----- */
+function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+async function respaldo(){
+  if(S.busy)return;S.busy=true;toast('Preparando el respaldo…');
+  try{
+    var vivo=online(),ids=(vivo&&isNac())?S.sucs.map(function(x){return x.id}):[S.suc];
+    var P=[['Sucursal','Código','Producto','Categoría','Unidad','Existencia','Último movimiento']],M=[['Sucursal','Fecha y hora','Tipo','Folio','Referencia','Código','Producto','Cantidad','Motivo','Autorizó','Capturó','Verificación']],C=[['Sucursal','Fecha','Código','Producto','Esperado','Contado','Diferencia']],Q=[['Sucursal','Fecha y hora','Tipo','Folio','Código','Producto','Cantidad','Estado']];
+    var nombres={};
+    if(vivo){try{var pf=await all(function(){return sb.from('perfiles').select('user_id,nombre').order('user_id')});pf.forEach(function(u){nombres[u.user_id]=u.nombre})}catch(e){}}
+    var nota=vivo?'Datos tomados del servidor':'Sin internet: datos guardados en esta tablet al '+(S.snapT?fmtT(S.snapT):'(sin fecha)');
+    for(var i=0;i<ids.length;i++){
+      var id=ids[i],sn=sucNombre(id),prods,ex,last,movs,conts,ver;
+      if(vivo&&(id!==S.suc||true)){
+        var r=await Promise.all([
+          all(function(){return sb.from('producto_sucursal').select('productos(id,codigo,nombre,unidad,activo,categoria_id)').eq('sucursal_id',id).order('producto_id')}),
+          all(function(){return sb.from('existencias').select('producto_id,existencia,ultimo_movimiento').eq('sucursal_id',id).order('producto_id')}),
+          all(function(){return sb.from('movimientos').select('id,producto_id,tipo,folio,ref,qty,motivo,autorizo,usuario_id,capturado_en').eq('sucursal_id',id).order('capturado_en',{ascending:false}).order('id')}),
+          all(function(){return sb.from('conteos').select('producto_id,fecha,esperado,contado').eq('sucursal_id',id).order('fecha',{ascending:false}).order('producto_id')}),
+          all(function(){return sb.from('verificaciones').select('movimiento_id,estado,admin_nombre').eq('sucursal_id',id).order('movimiento_id')})
+        ]);
+        prods=r[0].map(function(x){return x.productos}).filter(Boolean);ex={};last={};r[1].forEach(function(e){ex[e.producto_id]=Number(e.existencia);last[e.producto_id]=e.ultimo_movimiento});
+        movs=r[2];conts=r[3];ver={};r[4].forEach(function(x){ver[x.movimiento_id]=x});
+      }else{prods=S.prods;ex=S.ex;last=S.last;movs=S.movs;conts=S.conteos;ver=S.ver}
+      var pm={};prods.forEach(function(p){pm[p.id]=p});
+      prods.slice().sort(function(a,b){return a.nombre.localeCompare(b.nombre)}).forEach(function(p){P.push([sn,p.codigo,p.nombre,catName(p.categoria_id),p.unidad,ex[p.id]||0,last[p.id]?fmtT(last[p.id]):''])});
+      movs.forEach(function(m){var p=pm[m.producto_id]||{},v=ver[m.id];M.push([sn,new Date(m.capturado_en).toLocaleString('es-MX'),(TIPOS[m.tipo]||{}).l||m.tipo,m.folio||'',m.ref||'',p.codigo||'',p.nombre||'',Number(m.qty),m.motivo||'',m.autorizo||'',nombres[m.usuario_id]||'',v?(v.estado==='verificado'?'Verificado por '+(v.admin_nombre||''):'Rechazado'):((m.tipo==='merma'||m.tipo==='ajuste')?'Sin verificar':'')])});
+      conts.forEach(function(c){var p=pm[c.producto_id]||{};C.push([sn,c.fecha,p.codigo||'',p.nombre||'',Number(c.esperado),Number(c.contado),Number(c.contado)-Number(c.esperado)])});
+    }
+    getQ().forEach(function(m){var p=S.prods.find(function(x){return x.id===m.producto_id})||{};Q.push([sucNombre(m.sucursal_id),new Date(m.capturado_en).toLocaleString('es-MX'),(TIPOS[m.tipo]||{}).l||m.tipo,m.folio||'',p.codigo||'',p.nombre||'',Number(m.qty),'Pendiente de enviar'])});
+    getQC().forEach(function(c){var p=S.prods.find(function(x){return x.id===c.producto_id})||{};Q.push([sucNombre(c.sucursal_id),c.fecha,'Conteo del día','',p.codigo||'',p.nombre||'',Number(c.contado),'Pendiente de enviar'])});
+    var wb=XLSX.utils.book_new();
+    var I=[['Respaldo del Kárdex Bluwall'],['Generado',new Date().toLocaleString('es-MX')],['Por',S.perfil?S.perfil.nombre:''],['Sucursales',ids.map(sucNombre).join(', ')],['Origen',nota],['Pendientes de enviar en esta tablet',Q.length-1]];
+    [['Resumen',I],['Productos',P],['Movimientos',M],['Conteos',C]].concat(Q.length>1?[['Pendientes',Q]]:[]).forEach(function(x){
+      var ws=XLSX.utils.aoa_to_sheet(x[1]);ws['!cols']=x[1][0].map(function(_,j){var w=10;x[1].slice(0,200).forEach(function(r){w=Math.max(w,Math.min(48,String(r[j]==null?'':r[j]).length+2))});return {wch:w}});
+      XLSX.utils.book_append_sheet(wb,ws,x[0]);
+    });
+    XLSX.writeFile(wb,'Respaldo_Kardex_Bluwall_'+ymd(new Date())+'.xlsx');
+    toast('Respaldo descargado');
+  }catch(e){toast('No se pudo preparar el respaldo: '+(e&&e.message?e.message:e),true)}
+  S.busy=false;
+}
+
 /* ----- rotación (administrador) ----- */
 function loadRot(){
   if(S._lr||S._rotFor===S.suc||!S.suc)return;
@@ -763,11 +805,24 @@ function vResumen(){
   o+='<div class="card"><h3>Sin movimiento (más de 90 días)</h3>'+(sin.map(function(p){return '<div class="pick" style="cursor:default"><span><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'</span><span>'+num(stock(p.id))+'</span></div>'}).join('')||'<p>Ninguno.</p>')+'</div>';
   return o;
 }
-function vProds(){
+function vProds(){return vProds0()+vPC()}
+function loadPC(){
+  if(S._lpc||S._pcOk)return;S._lpc=1;
+  sb.from('producto_cambios').select('campo,antes,despues,usuario_nombre,creado_en,productos(codigo,nombre)').order('creado_en',{ascending:false}).limit(100)
+  .then(function(r){S._lpc=0;if(r.error){S._pcE=1}else{S.pc=r.data;S._pcE=0;S._pcOk=1}if(S.adm==='prods')render()},function(){S._lpc=0;S._pcE=1});
+}
+function vPC(){
+  loadPC();
+  var o='<div class="card"><h3>Cambios recientes en productos</h3>';
+  if(!S.pc)return o+'<p>'+(S._pcE?'Esta sección necesita internet.':'Cargando…')+'</p></div>';
+  if(!S.pc.length)return o+'<p>Todavía no se ha cambiado ningún producto.</p></div>';
+  return o+'<table><tr><th>Fecha</th><th>Producto</th><th>Qué cambió</th><th>Quién</th></tr>'+S.pc.map(function(c){var p=c.productos||{};return '<tr><td>'+h(fmtT(c.creado_en))+'</td><td><b>'+h(p.codigo||'')+'</b> '+h(p.nombre||'')+'</td><td>'+h(c.campo)+': '+h(c.antes==null?'—':c.antes)+' → '+h(c.despues==null?'—':c.despues)+'</td><td>'+h(c.usuario_nombre||'Sistema')+'</td></tr>'}).join('')+'</table></div>';
+}
+function vProds0(){
   if(!S.suc) return '<div class="card">Primero crea una sucursal.</div>';
   var l=filtered().slice(0,200);
   return '<div class="card"><h3>Cargar productos desde Excel</h3><p>Sirve para la primera carga de <b>'+h(sucNombre(S.suc))+'</b>. Usa la plantilla (Código, Producto, Categoría, Unidad, Conteo físico). Las categorías que escribas en el archivo se crean solas.</p><div class="row" style="margin-bottom:10px"><a class="btn" style="text-decoration:none;text-align:center;display:flex;align-items:center;justify-content:center" href="Plantilla_Carga_Productos.xlsx" download>Descargar plantilla de Excel</a></div><input type="file" id="xl" accept=".xlsx,.xls"></div>'+
-    '<div class="row" style="margin-bottom:10px"><button data-a="newp">Agregar un producto</button><button class="sec" data-a="newc">Nueva categoría</button></div><input id="q" value="'+h(S.q)+'" placeholder="Buscar por código o nombre">'+chips()+
+    '<div class="row" style="margin-bottom:10px"><button data-a="newp">Agregar un producto</button><button class="sec" data-a="newc">Nueva categoría</button><button class="sec" data-a="resp">Descargar respaldo en Excel</button></div><input id="q" value="'+h(S.q)+'" placeholder="Buscar por código o nombre">'+chips()+
     '<div class="card"><table><tr><th>Código</th><th>Producto</th><th>Categoría</th><th class="n">Hay</th><th></th></tr>'+l.map(function(p){return '<tr><td>'+h(p.codigo)+'</td><td>'+h(p.nombre)+'</td><td>'+h(catName(p.categoria_id))+'</td><td class="n '+(stock(p.id)<0?'neg':'')+'">'+num(stock(p.id))+' '+h(p.unidad)+'</td><td class="n"><button class="sec" style="min-height:38px;padding:4px 14px;font-size:14px" data-a="editp" data-p="'+p.id+'">Editar</button></td></tr>'}).join('')+'</table>'+(l.length?'':'<p>No hay productos todavía.</p>')+'</div>';
 }
 function leerExcel(file){
@@ -884,6 +939,7 @@ document.addEventListener('click',async function(ev){
   if(a==='adjx'){S.adjP=null;return render()}
   if(a==='adjs')return saveAj();
   if(a==='ver')return verificar(el.dataset.id,el.dataset.e);
+  if(a==='resp')return respaldo();
   if(a==='rsort'){S.rotSort=el.dataset.v;return render()}
   if(a==='dia'){S.dia=Number(el.dataset.i);return render()}
   if(a==='ccsave'){if(S.busy)return;S.busy=true;await saveCc();S.busy=false;return}
@@ -900,7 +956,7 @@ document.addEventListener('click',async function(ev){
     if(!ec||!en2||!eu){toast('Falta código, nombre o unidad',true);return}
     var re=await sb.rpc('editar_producto',{p_id:S.modal.id,p_codigo:ec,p_nombre:en2,p_unidad:eu,p_cat:ek});
     if(re.error){toast(re.error.message,true);return}
-    S.modal=null;await loadSuc();render();toast('Producto actualizado');return;
+    S.modal=null;S._pcOk=0;await loadSuc();render();toast('Producto actualizado');return;
   }
   if(a==='ncok'){var cn=$('#nc_n').value.trim();if(!cn){toast('Escribe el nombre',true);return}if(S.cats.some(function(c){return c.nombre.toLowerCase()===cn.toLowerCase()})){toast('Esa categoría ya existe',true);return}var rc=await sb.from('categorias').insert({nombre:cn}).select('*').single();if(rc.error){toast('Error: '+rc.error.message,true);return}S.cats.push(rc.data);S.cats.sort(function(a,b){return a.nombre.localeCompare(b.nombre)});S.modal=null;render();toast('Categoría creada');return}
   if(a==='xlok')return subirExcel();
