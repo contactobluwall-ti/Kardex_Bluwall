@@ -599,7 +599,7 @@ function filtered(){
 }
 function chips(){
   if(!S.cats.length)return '';
-  return '<div class="chips"><button class="chip'+(!S.cat?' on':'')+'" data-a="cat" data-c="">Todas</button>'+S.cats.map(function(c){return '<button class="chip'+(S.cat===c.id?' on':'')+'" data-a="cat" data-c="'+c.id+'">'+h(c.nombre)+'</button>'}).join('')+'</div>';
+  return '<select id="catsel" aria-label="Filtrar por categoría" style="margin-top:10px"><option value="">Todas las categorías</option>'+S.cats.map(function(c){return '<option value="'+c.id+'"'+(S.cat===c.id?' selected':'')+'>'+h(c.nombre)+'</option>'}).join('')+'</select>';
 }
 
 /* ---------- lista de surtido ---------- */
@@ -1367,6 +1367,7 @@ document.addEventListener('input',function(ev){
 document.addEventListener('change',function(ev){
   var t=ev.target;
   if(t.id==='xl'&&t.files[0])leerExcel(t.files[0]);
+  if(t.id==='catsel'){S.cat=t.value;render()}
   if(t.id==='adjn'||t.dataset&&(t.dataset.qi!==undefined||t.dataset.ci!==undefined||t.dataset.fi!==undefined))render();
 });
 document.addEventListener('keydown',function(ev){if(ev.key==='Escape'&&S.modal&&!S.busy){S.modal=null;render()}
