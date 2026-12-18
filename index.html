@@ -83,7 +83,7 @@ small{color:var(--mut);font-size:13px}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--k);color:#fff;padding:13px 22px;border-radius:4px;z-index:20;max-width:90%;font-weight:600;font-size:15px;border-left:4px solid var(--g);box-shadow:0 10px 30px rgba(0,30,40,.25)}
 .toast.e{border-left-color:#ff8a7a;background:#4a1712}
 .modal{position:fixed;inset:0;background:rgba(0,30,40,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:15}
-.modal>div{background:#fff;border-radius:6px;padding:28px;max-width:480px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 50px rgba(0,30,40,.3)}
+.modal>div{position:relative;background:#fff;border-radius:6px;padding:28px;max-width:480px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 50px rgba(0,30,40,.3)}
 .pw{font-family:ui-monospace,Menlo,monospace;font-size:24px;background:var(--bg);border:1px dashed #9DB4BB;padding:14px;border-radius:4px;text-align:center;letter-spacing:3px;margin:12px 0;user-select:all}
 .kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;margin-bottom:18px}
 .kpi div{background:#fff;border:1px solid var(--line);border-radius:6px;padding:16px 18px;font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--mut);font-weight:700}
@@ -98,6 +98,9 @@ nav.tabs{display:flex;gap:4px;overflow-x:auto;margin-bottom:22px;border-bottom:1
 nav.tabs button{flex:none;min-height:46px;background:none;color:var(--mut);border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px 16px;margin-bottom:-1px;font-weight:600}
 nav.tabs button:hover{background:none;color:var(--k);border-color:transparent;border-bottom-color:var(--l)}
 nav.tabs button.on{color:var(--k);border-bottom-color:var(--c)}
+.modal .x{position:absolute;top:10px;right:10px;width:44px;height:44px;min-height:0;padding:0;background:transparent;color:var(--mut);border:0;font-size:30px;line-height:1;font-weight:400}
+.modal .x:hover{background:#EEF3F4;color:var(--k);border:0}
+.modal h2{padding-right:44px}
 @media(max-width:600px){main{padding:18px 14px 50px}header{padding:0 14px}h2{font-size:22px}.card{padding:16px}}
 </style>
 </head>
@@ -614,7 +617,7 @@ function vBit(){
 
 /* ----- modales ----- */
 function vModal(){
-  var m=S.modal,o='<div class="modal"><div>';
+  var m=S.modal,o='<div class="modal" data-bg="1"><div><button class="x" data-a="mx" aria-label="Cerrar">&times;</button>';
   if(m.t==='xl'){
     o+='<h2>Revisar carga</h2><p><b>'+m.rows.length+'</b> productos listos para <b>'+h(sucNombre(S.suc))+'</b>.</p>'+(m.err.length?'<div class="warn">'+m.err.slice(0,8).map(h).join('<br>')+(m.err.length>8?'<br>…':'')+'<br>Esas filas se omiten.</div>':'')+'<p>El conteo físico solo se toma como inventario inicial en productos que aún no tienen movimientos.</p><div class="row"><button class="sec" data-a="mx">Cancelar</button><button data-a="xlok"'+(m.rows.length&&!S.busy?'':' disabled')+'>'+(S.busy?'Cargando…':'Cargar')+'</button></div>';
   }else if(m.t==='pw'){
@@ -640,6 +643,7 @@ function vModal(){
 
 /* ---------- eventos ---------- */
 document.addEventListener('click',async function(ev){
+  if(ev.target.dataset&&ev.target.dataset.bg&&S.modal&&!S.busy){S.modal=null;return render()}
   var el=ev.target.closest('[data-a]');if(!el)return;
   var a=el.dataset.a;
   if(a==='login')return login();
@@ -740,7 +744,8 @@ document.addEventListener('change',function(ev){
   if(t.id==='xl'&&t.files[0])leerExcel(t.files[0]);
   if(t.id==='adjn'||t.dataset&&(t.dataset.qi!==undefined||t.dataset.ci!==undefined))render();
 });
-document.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&(ev.target.id==='p'||ev.target.id==='u'))login()});
+document.addEventListener('keydown',function(ev){if(ev.key==='Escape'&&S.modal&&!S.busy){S.modal=null;render()}
+  if(ev.key==='Enter'&&(ev.target.id==='p'||ev.target.id==='u'))login()});
 
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});
 start();
