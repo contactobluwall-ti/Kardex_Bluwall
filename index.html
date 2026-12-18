@@ -107,6 +107,9 @@ nav.tabs button.on{color:var(--k);border-bottom-color:var(--c)}
 .modal .x:hover{background:#EEF3F4;color:var(--k);border:0}
 .modal h2{padding-right:44px}
 @media(max-width:600px){main{padding:18px 14px 50px}header{padding:0 14px}h2{font-size:22px}.card{padding:16px}}
+.pill{display:inline-block;padding:2px 10px;border-radius:10px;font-size:13px;font-weight:600;white-space:nowrap}
+.pill.r{background:#fdecea;color:var(--r)}.pill.a{background:#fff1d9;color:var(--w)}.pill.b{background:#e3f2f6;color:var(--d)}.pill.g{background:#eef1f2;color:var(--mut)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}.chips button{min-height:40px;padding:6px 14px;font-size:14px;background:#fff;color:var(--k);border:1px solid var(--line)}.chips button.on{background:var(--k);color:#fff;border-color:var(--k)}
 </style>
 </head>
 <body>
@@ -666,13 +669,76 @@ function ccStats(){
   return {n:n,ok:ok,acc:acc,ub:ub,cov:cov};
 }
 
+/* ----- rotación (administrador) ----- */
+function loadRot(){
+  if(S._lr||S._rotFor===S.suc||!S.suc)return;
+  S._lr=1;var id=S.suc;
+  all(function(){return sb.from('rotacion_producto').select('producto_id,salida_30,salida_90,n_salidas_90,ultima_salida,dias_obs').eq('sucursal_id',id).order('producto_id')})
+  .then(function(rows){if(id!==S.suc){S._lr=0;return}S.rot={};rows.forEach(function(r){S.rot[r.producto_id]=r});S._rotFor=id;S._lr=0;S._re=0;if(S.adm==='rot')render()})
+  .catch(function(){S._lr=0;S._re=1;if(S.adm==='rot')render()});
+}
+function rotRows(){
+  var now=Date.now(),R=S.rot||{};
+  return S.prods.map(function(p){
+    var r=R[p.id]||{salida_90:0,n_salidas_90:0,ultima_salida:null,dias_obs:null};
+    var dias=r.dias_obs||1,perDay=Number(r.salida_90)/dias,st=S.ex[p.id]||0;
+    var lm=S.last[p.id];
+    return {p:p,st:st,vel:perDay*30,perDay:perDay,
+      dur:st<=0?0:(perDay>0?st/perDay:null),
+      every:r.n_salidas_90>0?dias/r.n_salidas_90:null,
+      us:r.ultima_salida?Math.floor((now-new Date(r.ultima_salida))/864e5):null,
+      sm:lm?Math.floor((now-new Date(lm))/864e5):null};
+  });
+}
+function durPill(r){
+  if(r.st<0)return '<span class="pill r">Negativo</span>';
+  if(r.st===0)return '<span class="pill r">Agotado</span>';
+  if(r.dur===null)return '<span class="pill g">Sin salidas</span>';
+  var d=Math.round(r.dur);
+  if(r.dur<1)return '<span class="pill a">Menos de 1 día</span>';
+  if(d<=15)return '<span class="pill a">'+d+(d===1?' día':' días')+'</span>';
+  if(d<=60)return '<span class="pill b">'+d+' días</span>';
+  return '<span class="pill g">'+(d>=730?'+2 años':'≈ '+Math.round(d/30)+' meses')+'</span>';
+}
+function vRot(){
+  loadRot();
+  if(S._re&&!S.rot)return '<div class="card">Esta sección necesita internet.</div>';
+  if(!S.rot)return '<div class="card">Calculando rotación…</div>';
+  if(!S.prods.length)return '<div class="card">Todavía no hay productos en esta sucursal.</div>';
+  var sort=S.rotSort||'mas',q=(S.q||'').toLowerCase();
+  var rows=rotRows().filter(function(r){return !q||(r.p.nombre+' '+r.p.codigo).toLowerCase().indexOf(q)>=0});
+  var INF=1e9;
+  var F={mas:function(a,b){return b.vel-a.vel||a.p.nombre.localeCompare(b.p.nombre)},
+    menos:function(a,b){return a.vel-b.vel||a.p.nombre.localeCompare(b.p.nombre)},
+    sin:function(a,b){return (b.sm===null?INF:b.sm)-(a.sm===null?INF:a.sm)},
+    dur:function(a,b){return (a.dur===null?INF:a.dur)-(b.dur===null?INF:b.dur)}};
+  rows.sort(F[sort]);
+  var tot=rows.length,shown=rows.slice(0,150);
+  var dobs=0;Object.keys(S.rot).forEach(function(k){dobs=Math.max(dobs,S.rot[k].dias_obs||0)});
+  var ch=[['mas','Más rotación'],['menos','Menos rotación'],['sin','Más tiempo sin moverse'],['dur','Se acaba primero']];
+  var o='<h2>Rotación de productos</h2><p style="margin-top:0">Cuánto sale cada producto, cada cuánto se mueve y cuánto durará lo que hay. Sin mínimos ni máximos: se calcula con los movimientos reales'+(dobs?' de los últimos '+dobs+' días':'')+'.</p>'+
+    '<div class="chips">'+ch.map(function(c){return '<button class="'+(sort===c[0]?'on':'')+'" data-a="rsort" data-v="'+c[0]+'">'+c[1]+'</button>'}).join('')+'</div>'+
+    '<input id="q" placeholder="Buscar por código o nombre" value="'+h(S.q||'')+'" style="margin-bottom:12px">'+
+    '<div class="card" style="overflow-x:auto"><table><tr><th>Producto</th><th class="n">Existencia</th><th class="n">Salida por mes</th><th>Duración estimada</th><th>Se mueve</th><th>Última salida</th><th>Sin movimiento</th></tr>'+
+    shown.map(function(r){
+      var u=h(r.p.unidad);
+      return '<tr><td><b>'+h(r.p.codigo)+'</b> '+h(r.p.nombre)+'</td><td class="n">'+num(r.st)+' '+u+'</td><td class="n">'+num(Math.round(r.vel*10)/10)+' '+u+'</td><td>'+durPill(r)+'</td>'+
+        '<td>'+(r.every===null?'—':(r.every<1.5?'A diario':'Cada '+Math.round(r.every)+' días'))+'</td>'+
+        '<td>'+(r.us===null?'—':(r.us===0?'Hoy':'Hace '+r.us+(r.us===1?' día':' días')))+'</td>'+
+        '<td>'+(r.sm===null?'<span class="pill g">Sin movimientos</span>':(r.sm>90?'<span class="pill a">'+r.sm+' días</span>':(r.sm===0?'Hoy':r.sm+(r.sm===1?' día':' días'))))+'</td></tr>';
+    }).join('')+'</table>'+(tot>shown.length?'<p style="margin:10px 0 0"><small>Mostrando '+shown.length+' de '+tot+'. Usa el buscador para ver otros.</small></p>':'')+'</div>'+
+    '<p><small><b>Salida</b> = ventas y traspasos a otras sucursales, descontando devoluciones de clientes y ventas canceladas. <b>Duración estimada</b> = existencia actual entre la salida diaria promedio. Un producto de rotación lenta no es una falla: solo te dice cuánto tarda en moverse.</small></p>';
+  return o;
+}
+
 /* ----- administrador ----- */
 function vAdmin(){
-  var tabs=[['resumen','Resumen'],['sem','Semana'],['prods','Productos'],['users','Usuarios']];
+  var tabs=[['resumen','Resumen'],['rot','Rotación'],['sem','Semana'],['prods','Productos'],['users','Usuarios']];
   if(isNac()) tabs.push(['sucs','Sucursales']);
   tabs.push(['bit','Ajustes y mermas']);
   var o='<nav class="tabs">'+tabs.map(function(t){return '<button class="'+(S.adm===t[0]?'on':'')+'" data-a="adm" data-t="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</nav>';
   if(S.adm==='resumen') return o+vResumen();
+  if(S.adm==='rot') return o+vRot();
   if(S.adm==='sem') return o+vSemana();
   if(S.adm==='prods') return o+vProds();
   if(S.adm==='users') return o+vUsers();
@@ -818,9 +884,10 @@ document.addEventListener('click',async function(ev){
   if(a==='adjx'){S.adjP=null;return render()}
   if(a==='adjs')return saveAj();
   if(a==='ver')return verificar(el.dataset.id,el.dataset.e);
+  if(a==='rsort'){S.rotSort=el.dataset.v;return render()}
   if(a==='dia'){S.dia=Number(el.dataset.i);return render()}
   if(a==='ccsave'){if(S.busy)return;S.busy=true;await saveCc();S.busy=false;return}
-  if(a==='adm'){S.adm=el.dataset.t;S.q='';S.cat='';if(S.adm==='users'){S.users=[];S._ue=0}return render()}
+  if(a==='adm'){S.adm=el.dataset.t;S.q='';S.cat='';if(S.adm==='users'){S.users=[];S._ue=0}if(S.adm==='rot'){S._rotFor=null;S._re=0}return render()}
   if(a==='mx'){S.modal=null;return render()}
   if(a==='newp'){S.modal={t:'newp'};return render()}
   if(a==='newu'){S.modal={t:'newu'};return render()}
