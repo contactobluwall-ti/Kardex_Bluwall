@@ -30,7 +30,7 @@ header{background:var(--k);color:#fff;display:flex;align-items:center;gap:14px;p
 header .logo{font-family:Outfit;font-weight:600;font-size:23px;letter-spacing:.4px}
 header .logo b{color:var(--c);font-weight:600}
 header .sp{flex:1}
-header small{opacity:.8;font-size:14px}
+header small{color:#CFE6EA;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
 header select{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:4px;font-size:14px}
 header select option{color:var(--t)}
 main{max-width:1040px;margin:0 auto;padding:28px 24px 60px}
@@ -48,14 +48,15 @@ input::placeholder{color:#8FA3AA}
 input:focus,select:focus{outline:2px solid var(--c);outline-offset:-1px;border-color:var(--c)}
 input[type=file]{padding:10px;background:#FAFCFC}
 label{display:block;font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:var(--d);margin:18px 0 6px}
-.card{background:#fff;border:1px solid var(--line);border-radius:6px;padding:22px;margin-bottom:18px}
+.card{background:#fff;border:1px solid var(--line);border-radius:6px;padding:22px;margin-bottom:18px;overflow-x:auto}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
 .tile{position:relative;background:#fff;border:1px solid var(--line);border-top:3px solid var(--l);border-radius:6px;min-height:124px;padding:22px 22px 18px;text-align:left;color:var(--k);display:flex;flex-direction:column;justify-content:space-between;gap:14px;transition:border-color .15s,box-shadow .15s}
-.tile:hover{background:#fff;border-color:var(--line);border-top-color:var(--c);box-shadow:0 6px 18px rgba(0,58,73,.08)}
+.tile:active{box-shadow:0 2px 8px rgba(0,58,73,.12)}
+@media(hover:hover){.tile:hover{background:#fff;border-color:var(--line);border-top-color:var(--c);box-shadow:0 6px 18px rgba(0,58,73,.08)}}
 .tile .o{font-size:20px;font-weight:600;line-height:1.2}
 .tile span{font-weight:500;color:var(--mut);font-size:14px;line-height:1.35}
 .tile.a{background:var(--k);border-color:var(--k);border-top-color:var(--c);color:#fff}
-.tile.a:hover{background:#00485a;border-color:#00485a;border-top-color:var(--c)}
+.tile.a:active{background:#00485a}@media(hover:hover){.tile.a:hover{background:#00485a;border-color:#00485a;border-top-color:var(--c)}}
 .tile.a .o{color:#fff}.tile.a span{color:#A9CDD3}
 .tile.b{border-top-color:var(--c)}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
@@ -66,7 +67,7 @@ label{display:block;font-weight:600;font-size:13px;text-transform:uppercase;lett
 .chip.on{background:var(--d);color:#fff;border-color:var(--d)}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:12px 10px;border-bottom:1px solid #E9EFF1;vertical-align:middle;font-size:15px}
-th{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.9px;color:var(--mut);border-bottom:1px solid var(--line);padding-top:4px}
+th{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.9px;color:var(--mut);border-bottom:1px solid var(--line);padding-top:4px}
 tr:last-child td{border-bottom:0}
 tr[data-a]:hover td{background:#F5FAFB}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
@@ -101,12 +102,16 @@ small{color:var(--mut);font-size:13px}
 .tag{display:inline-block;padding:2px 8px;border-radius:2px;background:#E6F1F3;color:var(--k);font-size:11.5px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;vertical-align:middle}
 nav.tabs{display:flex;gap:4px;overflow-x:auto;margin-bottom:22px;border-bottom:1px solid var(--line)}
 nav.tabs button{flex:none;min-height:46px;background:none;color:var(--mut);border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px 16px;margin-bottom:-1px;font-weight:600}
-nav.tabs button:hover{background:none;color:var(--k);border-color:transparent;border-bottom-color:var(--l)}
+@media(hover:hover){nav.tabs button:hover{background:none;color:var(--k);border-color:transparent;border-bottom-color:var(--l)}}
 nav.tabs button.on{color:var(--k);border-bottom-color:var(--c)}
 .modal .x{position:absolute;top:10px;right:10px;width:44px;height:44px;min-height:0;padding:0;background:transparent;color:var(--mut);border:0;font-size:30px;line-height:1;font-weight:400}
 .modal .x:hover{background:#EEF3F4;color:var(--k);border:0}
 .modal h2{padding-right:44px}
-@media(max-width:600px){main{padding:18px 14px 50px}header{padding:0 14px}h2{font-size:22px}.card{padding:16px}}
+@media(max-width:600px){main{padding:18px 14px 50px}header{padding:0 14px;gap:10px}h2{font-size:22px}.card{padding:16px}header small:last-of-type{display:none}header small{max-width:150px}.cart-r{flex-wrap:wrap}.cart-r>div:first-child{flex:1 1 100%!important}.tiles{grid-template-columns:1fr 1fr}.tile{min-height:112px;padding:16px}.tile .o{font-size:18px}}
+@media(max-width:380px){.tiles{grid-template-columns:1fr}}
+@media(min-width:700px) and (max-width:1100px){.tile{min-height:150px}.tile .o{font-size:23px}.tile span{font-size:15px}main{padding-top:24px}}
+.cad-l{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid #E9EFF1}.cad-l:last-child{border-bottom:0}.cad-l .t{flex:1;min-width:0;line-height:1.4}.cad-l small{color:var(--mut);font-size:13px}
+.filebtn{display:flex;align-items:center;justify-content:center;min-height:52px;border:1px dashed var(--c);border-radius:6px;background:#FAFCFC;color:var(--d);font-weight:700;cursor:pointer;text-align:center;padding:10px}.filebtn input{display:none}
 .pill{display:inline-block;padding:2px 10px;border-radius:10px;font-size:13px;font-weight:600;white-space:nowrap}
 .pill.r{background:#fdecea;color:var(--r)}.pill.a{background:#fff1d9;color:var(--w)}.pill.b{background:#e3f2f6;color:var(--d)}.pill.g{background:#eef1f2;color:var(--mut)}.pill.cA{background:#e7f1c4;color:#3a4a05}.pill.cB{background:#e3f2f6;color:var(--d)}.pill.cC{background:#eef1f2;color:var(--mut)}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}.chips button{min-height:40px;padding:6px 14px;font-size:14px;background:#fff;color:var(--k);border:1px solid var(--line)}.chips button.on{background:var(--k);color:#fff;border-color:var(--k)}
@@ -275,7 +280,7 @@ function cadRows(){
 function cadAlertas(){return cadRows().filter(function(r){return r.d<=45})}
 function hayCad(){return S.prods.some(function(p){return p.vida_util_meses})}
 function tablaCad(rows){
-  return '<div class="card"><table><tr><th>Producto</th><th>Lote</th><th>Fabricación</th><th>Caduca</th><th class="n">Días</th><th class="n">Hay</th><th>Estado</th></tr>'+rows.map(function(r){var e=estCad(r.d);return '<tr><td><b>'+h(r.p.codigo)+'</b> '+h(r.p.nombre)+'</td><td>'+h(r.l.codigo)+'</td><td>'+h(fmtD(r.l.fabricacion))+'</td><td>'+h(fmtD(r.l.caduca))+'</td><td class="n">'+r.d+'</td><td class="n">'+num(r.s)+' '+h(r.p.unidad)+'</td><td><span class="pill '+e[1]+'">'+e[0]+'</span></td></tr>'}).join('')+'</table></div>';
+  return '<div class="card">'+rows.map(function(r){var e=estCad(r.d);return '<div class="cad-l"><div class="t"><b>'+h(r.p.codigo)+'</b> '+h(r.p.nombre)+'<br><small>Lote '+h(r.l.codigo)+' · fabricado '+h(fmtD(r.l.fabricacion))+'<br>Caduca '+h(fmtD(r.l.caduca))+' ('+(r.d<0?'hace '+(-r.d)+' días':r.d===0?'hoy':'en '+r.d+' días')+') · hay '+num(r.s)+' '+h(r.p.unidad)+'</small></div><span class="pill '+e[1]+'">'+e[0]+'</span></div>'}).join('')+'</div>';
 }
 function vCad(sinBack){
   var all=cadRows(),al=all.filter(function(r){return r.d<=45});
@@ -485,6 +490,7 @@ function render(){
   if(isNac()&&S.sucs.length>1) sel='<select id="sucsel" style="width:auto;min-height:38px;padding:4px 10px">'+S.sucs.map(function(s){return '<option value="'+s.id+'"'+(s.id===S.suc?' selected':'')+'>'+h(s.nombre)+'</option>'}).join('')+'</select>';
   else sel='<small>'+h(sucNombre(S.suc)||'Todas')+'</small>';
   a.innerHTML='<header><div class="logo">blu<b>wall</b></div><div class="sp"></div>'+sel+'<small>'+h(S.perfil.nombre)+'</small><button class="ghost" data-a="logout">Salir</button></header><div id="bn">'+b+'</div><main>'+(isAdmin()?vAdmin():vAlm())+'</main>'+(S.modal?vModal():'');
+  var ton=document.querySelector('nav.tabs button.on');if(ton&&ton.scrollIntoView)ton.scrollIntoView({block:'nearest',inline:'center'});
   var ss=$('#sucsel');if(ss)ss.onchange=async function(){S.suc=ss.value;await loadSuc();render()};
 }
 function vLogin(){
@@ -534,6 +540,7 @@ function filtered(){
   return S.prods.filter(function(p){return (!S.cat||p.categoria_id===S.cat)&&(!q||p.codigo.toLowerCase().indexOf(q)>=0||p.nombre.toLowerCase().indexOf(q)>=0)});
 }
 function chips(){
+  if(!S.cats.length)return '';
   return '<div class="chips"><button class="chip'+(!S.cat?' on':'')+'" data-a="cat" data-c="">Todas</button>'+S.cats.map(function(c){return '<button class="chip'+(S.cat===c.id?' on':'')+'" data-a="cat" data-c="'+c.id+'">'+h(c.nombre)+'</button>'}).join('')+'</div>';
 }
 function vReg(){
@@ -552,9 +559,9 @@ function vReg(){
     S.cart.forEach(function(it,i){
       var p=S.prods.find(function(x){return x.id===it.p}),st=stock(it.p),neg=T.s<0&&st-it.q<0;
       var vd=vidaDe(it.p),ent=(S.tipo==='compra'||S.tipo==='tin'),extra='';
-      if(vd&&ent) extra='<div class="row" style="margin-top:8px"><div><label>Lote</label><input data-li="'+i+'" value="'+h(it.lote||'')+'" autocapitalize="characters" placeholder="Lote del producto"></div><div><label>Fecha de fabricación</label><input type="date" data-fi="'+i+'" max="'+hoy()+'" value="'+h(it.fab||'')+'"></div></div><small>'+(it.fab?'Caducará el '+h(fmtD(addMeses(it.fab,vd)))+' · ':'')+'vida útil '+vd+' meses</small>';
+      if(vd&&ent) extra='<div class="row" style="margin-top:8px;align-items:flex-end"><div><label>Lote</label><input data-li="'+i+'" value="'+h(it.lote||'')+'" autocapitalize="characters" placeholder="Ej. L-2506"></div><div><label>Fabricación</label><input type="date" data-fi="'+i+'" max="'+hoy()+'" value="'+h(it.fab||'')+'"></div></div><small>'+(it.fab?'Caducará el '+h(fmtD(addMeses(it.fab,vd)))+' · ':'')+'vida útil '+vd+' meses</small>';
       else if(vd&&T.s<0&&it.q>0) extra='<small>Sale primero el lote más viejo: '+repartir(it.p,it.q).map(function(x){return x.lote_id?h(loteCod(x.lote_id))+' ('+num(x.q)+')':'sin lote ('+num(x.q)+')'}).join(', ')+'</small>';
-      o+='<div style="padding:8px 0;border-bottom:1px solid #e3eef0"><div class="row"><div style="flex:2"><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'<br><small>Hay '+num(st)+' '+h(p.unidad)+'</small></div><div class="q" style="flex:none"><button class="sec" data-a="qm" data-i="'+i+'">&minus;</button><input type="number" inputmode="decimal" data-qi="'+i+'" value="'+it.q+'"><button class="sec" data-a="qp" data-i="'+i+'">+</button><button class="red" data-a="del" data-i="'+i+'">&times;</button></div></div>'+extra+(neg?'<div class="warn">Con esto el producto quedará en negativo ('+num(st-it.q)+'). Después deberás ajustar la cantidad.</div>':'')+'</div>';
+      o+='<div style="padding:8px 0;border-bottom:1px solid #e3eef0"><div class="row cart-r"><div style="flex:2"><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'<br><small>Hay '+num(st)+' '+h(p.unidad)+'</small></div><div class="q" style="flex:none"><button class="sec" data-a="qm" data-i="'+i+'">&minus;</button><input type="number" inputmode="decimal" data-qi="'+i+'" value="'+it.q+'"><button class="sec" data-a="qp" data-i="'+i+'">+</button><button class="red" data-a="del" data-i="'+i+'">&times;</button></div></div>'+extra+(neg?'<div class="warn">Con esto el producto quedará en negativo ('+num(st-it.q)+'). Después deberás ajustar la cantidad.</div>':'')+'</div>';
     });
     o+='</div><button style="width:100%;min-height:60px;font-size:19px" data-a="save"'+(S.busy?' disabled':'')+'>Guardar movimiento</button>';
   }
@@ -956,7 +963,7 @@ function vPC(){
 function vProds0(){
   if(!S.suc) return '<div class="card">Primero crea una sucursal.</div>';
   var l=filtered().slice(0,200);
-  return '<div class="card"><h3>Cargar productos desde Excel</h3><p>Sirve para la primera carga de <b>'+h(sucNombre(S.suc))+'</b>. Usa la plantilla (Código, Producto, Categoría, Unidad, Conteo físico y, solo si el producto caduca, Vida útil en meses, Lote y Fecha de fabricación). Las categorías que escribas en el archivo se crean solas.</p><div class="row" style="margin-bottom:10px"><a class="btn" style="text-decoration:none;text-align:center;display:flex;align-items:center;justify-content:center" href="Plantilla_Carga_Productos.xlsx" download>Descargar plantilla de Excel</a></div><input type="file" id="xl" accept=".xlsx,.xls"></div>'+
+  return '<div class="card"><h3>Cargar productos desde Excel</h3><p>Sirve para la primera carga de <b>'+h(sucNombre(S.suc))+'</b>. Usa la plantilla (Código, Producto, Categoría, Unidad, Conteo físico y, solo si el producto caduca, Vida útil en meses, Lote y Fecha de fabricación). Las categorías que escribas en el archivo se crean solas.</p><div class="row" style="margin-bottom:10px"><a class="btn" style="text-decoration:none;text-align:center;display:flex;align-items:center;justify-content:center" href="Plantilla_Carga_Productos.xlsx" download>Descargar plantilla de Excel</a></div><label class="filebtn">Elegir archivo de Excel con los productos<input type="file" id="xl" accept=".xlsx,.xls"></label></div>'+
     '<div class="row" style="margin-bottom:10px"><button data-a="newp">Agregar un producto</button><button class="sec" data-a="newc">Nueva categoría</button><button class="sec" data-a="resp">Descargar respaldo en Excel</button></div><input id="q" value="'+h(S.q)+'" placeholder="Buscar por código o nombre">'+chips()+
     '<div class="card"><table><tr><th>Código</th><th>Producto</th><th>Categoría</th><th class="n">Hay</th><th></th></tr>'+l.map(function(p){return '<tr><td>'+h(p.codigo)+'</td><td>'+h(p.nombre)+(p.vida_util_meses?'<br><small>Caduca · vida útil '+p.vida_util_meses+' meses</small>':'')+'</td><td>'+h(catName(p.categoria_id))+'</td><td class="n '+(stock(p.id)<0?'neg':'')+'">'+num(stock(p.id))+' '+h(p.unidad)+'</td><td class="n"><button class="sec" style="min-height:38px;padding:4px 14px;font-size:14px" data-a="editp" data-p="'+p.id+'">Editar</button></td></tr>'}).join('')+'</table>'+(l.length?'':'<p>No hay productos todavía.</p>')+'</div>';
 }
