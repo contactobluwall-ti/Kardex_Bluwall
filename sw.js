@@ -1,5 +1,5 @@
 /* Kárdex Bluwall — service worker: la app abre y funciona sin internet */
-var V='kx-2026-12-18-h';
+var V='kx-2026-12-18-i';
 var SHELL=['./','index.html','manifest.json','vendor/supabase.js','vendor/xlsx.full.min.js',
   'vendor/fonts/manrope-latin-wght-normal.woff2','vendor/fonts/outfit-latin-wght-normal.woff2',
   'icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png','icons/apple-touch-icon.png','icons/icon.svg','icons/logo-blanco.png','icons/logo-color.png',

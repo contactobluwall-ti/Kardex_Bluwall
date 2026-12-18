@@ -377,8 +377,15 @@ async function all(mk,max){
   return out;
 }
 function limpiarSuc(){S.surs=[];S.prods=[];S.ex={};S.last={};S.movs=[];S.conteos=[];S.ver={};S.lotes=[];S.exl={}}
+function autorizaNom(){try{return localStorage.getItem('kx_adm_'+S.suc)||''}catch(e){return ''}}
+async function refreshAdm(id){
+  if(!online())return;
+  try{var r=await sb.rpc('admin_de_sucursal',{p_sucursal:id});if(!r.error&&r.data){try{localStorage.setItem('kx_adm_'+id,r.data)}catch(e){}}}catch(e){}
+}
+function cajaAut(txt){var n=autorizaNom();return '<label>'+txt+'</label><div class="card" style="margin:0 0 10px;padding:12px 14px;background:#F1F8FA"><b>'+(n?h(n):'Sin administrador asignado')+'</b><br><small>Se le avisa en su ventana para que lo revise y apruebe.</small></div>'}
 async function loadSuc(){
   if(!S.suc){limpiarSuc();return}
+  await refreshAdm(S.suc);
   var id=S.suc,uid=S.sess.user.id,key='suc_'+uid+'_'+id,r;
   try{
     if(!online())throw new Error('network offline');
@@ -669,7 +676,7 @@ function vReg(){
   var T=TIPOS[S.tipo], res=filtered().slice(0,30);
   var o=back('Cambiar tipo').replace('data-v="home"','data-v="reg" data-reset="1"')+'<h2>'+T.l+'</h2>';
   o+='<label>'+T.fl+'</label><input id="folio" value="'+h(S.folio)+'" autocapitalize="characters">';
-  if(S.tipo==='merma') o+='<label>Motivo</label><select id="motivo"><option value="">Elige…</option>'+MOTIVOS_MERMA.map(function(m){return '<option'+(S.motivo===m?' selected':'')+'>'+m+'</option>'}).join('')+'</select><label>Nombre de quien autoriza (administrador)</label><input id="autorizo" value="'+h(S.autorizo)+'">';
+  if(S.tipo==='merma') o+='<label>Motivo</label><select id="motivo"><option value="">Elige…</option>'+MOTIVOS_MERMA.map(function(m){return '<option'+(S.motivo===m?' selected':'')+'>'+m+'</option>'}).join('')+'</select>'+cajaAut('Autoriza (administrador de la sucursal)');
   o+='<label>Producto (código o nombre)</label><input id="q" value="'+h(S.q)+'" placeholder="Escribe para buscar" autocomplete="off">'+chips();
   if(S.q||S.cat) o+=res.map(function(p){return '<div class="pick" data-a="add" data-p="'+p.id+'"><div><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'<br><small>'+h(catName(p.categoria_id))+' · '+h(p.unidad)+'</small></div><div class="'+(stock(p.id)<0?'neg':'')+'">Hay '+num(stock(p.id))+'</div></div>'}).join('')||'<p>Sin resultados</p>';
   if(S.cart.length){
@@ -690,7 +697,7 @@ async function saveReg(){
   if(!S.cart.length){toast('Agrega al menos un producto',true);return}
   if(S.cart.some(function(i){return !(i.q>0)})){toast('Ninguna cantidad puede ser 0',true);return}
   if(S.tipo!=='merma'&&!folio){toast('Falta escribir el folio',true);return}
-  if(S.tipo==='merma'&&(!S.motivo||!S.autorizo.trim())){toast('Falta el motivo y quién autoriza',true);return}
+  if(S.tipo==='merma'&&(!S.motivo||!autorizaNom())){toast(!S.motivo?'Falta el motivo':'Esta sucursal no tiene administrador asignado',true);return}
   var ref=null,ex=folio?findFolio(folio):null;
   if(['venta','compra','tin','tout'].indexOf(S.tipo)>=0&&ex){toast('Ese folio ya está registrado',true);return}
   if(S.tipo==='dcli'||S.tipo==='dprov'){
@@ -707,7 +714,7 @@ async function saveReg(){
   }}}
   var grupo=uid(),now=new Date().toISOString(),rows=[],newL=[];
   S.cart.forEach(function(i){
-    var base={grupo:grupo,sucursal_id:S.suc,producto_id:i.p,tipo:S.tipo,folio:folio||null,ref:ref,motivo:S.tipo==='merma'?S.motivo:null,autorizo:S.tipo==='merma'?S.autorizo.trim():null,usuario_id:S.sess.user.id,capturado_en:now},parts;
+    var base={grupo:grupo,sucursal_id:S.suc,producto_id:i.p,tipo:S.tipo,folio:folio||null,ref:ref,motivo:S.tipo==='merma'?S.motivo:null,autorizo:S.tipo==='merma'?autorizaNom():null,usuario_id:S.sess.user.id,capturado_en:now},parts;
     if(ent&&vidaDe(i.p)){
       var cod=i.lote.trim(),lo=lotesDe(i.p).concat(newL.filter(function(l){return l.producto_id===i.p})).find(function(l){return String(l.codigo).toLowerCase()===cod.toLowerCase()&&l.fabricacion===i.fab});
       if(!lo){lo={id:uid(),sucursal_id:S.suc,producto_id:i.p,codigo:cod,fabricacion:i.fab,caduca:addMeses(i.fab,vidaDe(i.p))};newL.push(lo)}
@@ -784,15 +791,15 @@ function vAj(){
   }
   var d=S.adjN===''?null:Number(S.adjN)-stock(p.id);
   o+='<div class="card"><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'<br>El sistema dice: <b>'+num(stock(p.id))+' '+h(p.unidad)+'</b><label>¿Cuántas hay realmente?</label><input id="adjn" type="number" inputmode="decimal" value="'+h(S.adjN)+'">'+(d!==null&&d!==0?'<p>Diferencia: <b class="'+(d<0?'neg':'')+'">'+(d>0?'+':'')+num(d)+'</b></p>':'')+
-   '<label>Motivo</label><select id="adjm"><option value="">Elige…</option>'+MOTIVOS_AJUSTE.map(function(m){return '<option'+(S.adjM===m?' selected':'')+'>'+m+'</option>'}).join('')+'</select><label>Nombre de quien autoriza (administrador)</label><input id="adja" value="'+h(S.adjA)+'"><div style="margin-top:16px" class="row"><button class="sec" data-a="adjx">Cambiar producto</button><button data-a="adjs">Guardar ajuste</button></div></div>';
+   '<label>Motivo</label><select id="adjm"><option value="">Elige…</option>'+MOTIVOS_AJUSTE.map(function(m){return '<option'+(S.adjM===m?' selected':'')+'>'+m+'</option>'}).join('')+'</select>'+cajaAut('Autoriza (administrador de la sucursal)')+'<div style="margin-top:16px" class="row"><button class="sec" data-a="adjx">Cambiar producto</button><button data-a="adjs">Guardar ajuste</button></div></div>';
   return o;
 }
 async function saveAj(){
   var p=S.prods.find(function(x){return x.id===S.adjP});if(!p)return;
   var c=Number(S.adjN);if(S.adjN===''||isNaN(c)||c<0){toast('Escribe la cantidad real',true);return}
   var d=c-stock(p.id);if(d===0){toast('No hay diferencia que ajustar',true);return}
-  if(!S.adjM||!S.adjA.trim()){toast('Falta el motivo y quién autoriza',true);return}
-  await enviar(mkRows({grupo:uid(),sucursal_id:S.suc,producto_id:p.id,tipo:'ajuste',folio:null,ref:null,motivo:S.adjM,autorizo:S.adjA.trim(),usuario_id:S.sess.user.id,capturado_en:new Date().toISOString()},ajusteParts(p.id,d),1));
+  if(!S.adjM||!autorizaNom()){toast(!S.adjM?'Falta el motivo':'Esta sucursal no tiene administrador asignado',true);return}
+  await enviar(mkRows({grupo:uid(),sucursal_id:S.suc,producto_id:p.id,tipo:'ajuste',folio:null,ref:null,motivo:S.adjM,autorizo:autorizaNom(),usuario_id:S.sess.user.id,capturado_en:new Date().toISOString()},ajusteParts(p.id,d),1));
   S.adjP=null;S.adjN='';S.adjM='';S.adjA='';S.view='home';render();
 }
 
@@ -865,7 +872,7 @@ function vCc(){
   }).join('');
   var pend=set.filter(function(p){return !ccDone(p.id)});
   if(pend.length){
-    o+='<div class="card"><label>Si hay diferencias, nombre de quien autoriza el ajuste</label><input id="ca" value="'+h(S.ca)+'"><label>Motivo</label><select id="cm"><option value="">Elige…</option><option'+(S.cm==='Conteo cíclico'?' selected':'')+'>Conteo cíclico</option><option'+(S.cm==='Corrección de captura'?' selected':'')+'>Corrección de captura</option><option'+(S.cm==='Otro'?' selected':'')+'>Otro</option></select></div><button style="width:100%;min-height:60px;font-size:19px" data-a="ccsave">Guardar conteo</button>';
+    o+='<div class="card">'+cajaAut('Si hay diferencias, autoriza el ajuste')+'<label>Motivo</label><select id="cm"><option value="">Elige…</option><option'+(S.cm==='Conteo cíclico'?' selected':'')+'>Conteo cíclico</option><option'+(S.cm==='Corrección de captura'?' selected':'')+'>Corrección de captura</option><option'+(S.cm==='Otro'?' selected':'')+'>Otro</option></select></div><button style="width:100%;min-height:60px;font-size:19px" data-a="ccsave">Guardar conteo</button>';
   }else o+='<div class="ok">Conteo de hoy terminado. Gracias.</div>';
   return o;
 }
@@ -873,7 +880,7 @@ async function saveCc(){
   var set=ccSet().filter(function(p){return !ccDone(p.id)}),rows=[],adj=[],now=new Date().toISOString();
   for(var i=0;i<set.length;i++){var v=S.cn[set[i].id];if(v===undefined||v===''||isNaN(Number(v))||Number(v)<0){toast('Falta contar '+set[i].codigo,true);return}}
   set.forEach(function(p){var c=Number(S.cn[p.id]),e=stock(p.id);rows.push({sucursal_id:S.suc,producto_id:p.id,fecha:hoy(),esperado:e,contado:c,usuario_id:S.sess.user.id});if(c!==e)adj.push({p:p,d:c-e})});
-  if(adj.length&&(!S.cm||!S.ca.trim())){toast('Hay diferencias: falta motivo y quién autoriza',true);return}
+  if(adj.length&&(!S.cm||!autorizaNom())){toast(!S.cm?'Hay diferencias: falta el motivo':'Esta sucursal no tiene administrador asignado',true);return}
   var r=null;
   if(online()){
     r=await sb.from('conteos').insert(rows);
@@ -883,7 +890,7 @@ async function saveCc(){
     }
   }
   if(!r)setQC(getQC().concat(rows));
-  if(adj.length){var ar=[],gr=uid();adj.forEach(function(a){ar=ar.concat(mkRows({grupo:gr,sucursal_id:S.suc,producto_id:a.p.id,tipo:'ajuste',folio:null,ref:null,motivo:S.cm,autorizo:S.ca.trim(),usuario_id:S.sess.user.id,capturado_en:now},ajusteParts(a.p.id,a.d),1))});await enviar(ar)}
+  if(adj.length){var ar=[],gr=uid();adj.forEach(function(a){ar=ar.concat(mkRows({grupo:gr,sucursal_id:S.suc,producto_id:a.p.id,tipo:'ajuste',folio:null,ref:null,motivo:S.cm,autorizo:autorizaNom(),usuario_id:S.sess.user.id,capturado_en:now},ajusteParts(a.p.id,a.d),1))});await enviar(ar)}
   S.cn={};S.cm='';S.ca='';await loadSuc();toast('Conteo guardado'+(adj.length?' con '+adj.length+' ajuste(s)':' sin diferencias'));render();
 }
 function ccStats(){
@@ -1032,7 +1039,7 @@ function vAbc(){
 
 /* ----- administrador ----- */
 function vAdmin(){
-  var tabs=[['resumen','Resumen'],['rot','Rotación'],['abc','ABC'],['cad','Caducidades'],['sur','Surtidos'],['sem','Semana'],['prods','Productos'],['users','Usuarios']];
+  var tabs=[['resumen','Resumen'+(porVerificar().length?' ('+porVerificar().length+')':'')],['rot','Rotación'],['abc','ABC'],['cad','Caducidades'],['sur','Surtidos'],['sem','Semana'],['prods','Productos'],['users','Usuarios']];
   if(isNac()) tabs.push(['sucs','Sucursales']);
   tabs.push(['bit','Ajustes y mermas']);
   var o='<nav class="tabs">'+tabs.map(function(t){return '<button class="'+(S.adm===t[0]?'on':'')+'" data-a="adm" data-t="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</nav>';
