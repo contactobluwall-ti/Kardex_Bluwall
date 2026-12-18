@@ -108,7 +108,7 @@ nav.tabs button.on{color:var(--k);border-bottom-color:var(--c)}
 .modal h2{padding-right:44px}
 @media(max-width:600px){main{padding:18px 14px 50px}header{padding:0 14px}h2{font-size:22px}.card{padding:16px}}
 .pill{display:inline-block;padding:2px 10px;border-radius:10px;font-size:13px;font-weight:600;white-space:nowrap}
-.pill.r{background:#fdecea;color:var(--r)}.pill.a{background:#fff1d9;color:var(--w)}.pill.b{background:#e3f2f6;color:var(--d)}.pill.g{background:#eef1f2;color:var(--mut)}
+.pill.r{background:#fdecea;color:var(--r)}.pill.a{background:#fff1d9;color:var(--w)}.pill.b{background:#e3f2f6;color:var(--d)}.pill.g{background:#eef1f2;color:var(--mut)}.pill.cA{background:#e7f1c4;color:#3a4a05}.pill.cB{background:#e3f2f6;color:var(--d)}.pill.cC{background:#eef1f2;color:var(--mut)}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}.chips button{min-height:40px;padding:6px 14px;font-size:14px;background:#fff;color:var(--k);border:1px solid var(--line)}.chips button.on{background:var(--k);color:#fff;border-color:var(--k)}
 </style>
 </head>
@@ -821,8 +821,8 @@ function loadRot(){
   if(S._lr||S._rotFor===S.suc||!S.suc)return;
   S._lr=1;var id=S.suc;
   all(function(){return sb.from('rotacion_producto').select('producto_id,salida_30,salida_90,n_salidas_90,ultima_salida,dias_obs').eq('sucursal_id',id).order('producto_id')})
-  .then(function(rows){if(id!==S.suc){S._lr=0;return}S.rot={};rows.forEach(function(r){S.rot[r.producto_id]=r});S._rotFor=id;S._lr=0;S._re=0;if(S.adm==='rot')render()})
-  .catch(function(){S._lr=0;S._re=1;if(S.adm==='rot')render()});
+  .then(function(rows){if(id!==S.suc){S._lr=0;return}S.rot={};rows.forEach(function(r){S.rot[r.producto_id]=r});S._rotFor=id;S._lr=0;S._re=0;if(S.adm==='rot'||S.adm==='abc')render()})
+  .catch(function(){S._lr=0;S._re=1;if(S.adm==='rot'||S.adm==='abc')render()});
 }
 function rotRows(){
   var now=Date.now(),R=S.rot||{};
@@ -878,14 +878,42 @@ function vRot(){
   return o;
 }
 
+/* ----- clasificación ABC (por número de salidas) ----- */
+function abcRows(){
+  var R=S.rot||{},base=S.prods.filter(function(p){return !S.cat||p.categoria_id===S.cat}).map(function(p){var r=R[p.id]||{};return {p:p,n:Number(r.n_salidas_90)||0,u:Number(r.salida_90)||0}});
+  var act=base.filter(function(x){return x.n>0}).sort(function(a,b){return b.n-a.n||b.u-a.u||a.p.nombre.localeCompare(b.p.nombre)});
+  var tot=act.reduce(function(a,x){return a+x.n},0),acc=0;
+  act.forEach(function(x){x.antes=tot?acc/tot*100:0;acc+=x.n;x.acum=tot?acc/tot*100:0;x.c=x.antes<80?'A':(x.antes<95?'B':'C')});
+  var ceros=base.filter(function(x){return x.n===0}).sort(function(a,b){return a.p.nombre.localeCompare(b.p.nombre)});
+  ceros.forEach(function(x){x.c='-';x.acum=null});
+  return {act:act,ceros:ceros,tot:tot};
+}
+function vAbc(){
+  loadRot();
+  if(S._re&&!S.rot)return '<div class="card">Esta sección necesita internet.</div>';
+  if(!S.rot)return '<div class="card">Calculando…</div>';
+  if(!S.prods.length)return '<div class="card">Todavía no hay productos en esta sucursal.</div>';
+  var d=abcRows(),cnt={A:0,B:0,C:0},sal={A:0,B:0,C:0};
+  d.act.forEach(function(x){cnt[x.c]++;sal[x.c]+=x.n});
+  var cat=S.cat?catName(S.cat):'todos los productos';
+  var o='<h2>Clasificación ABC</h2><p style="margin-top:0">Ordena los productos por <b>cuántas veces salen</b> en los últimos 90 días. <b>A</b> son los que generan el 80% de las salidas, <b>B</b> el siguiente 15% y <b>C</b> el 5% restante. Elige una categoría para ver cuáles son A, B y C <b>dentro de ella</b>.</p>'+chips();
+  o+='<div class="kpi"><div><b>'+cnt.A+'</b>clase A ('+(d.tot?Math.round(sal.A/d.tot*100):0)+'% de las salidas)</div><div><b>'+cnt.B+'</b>clase B ('+(d.tot?Math.round(sal.B/d.tot*100):0)+'%)</div><div><b>'+cnt.C+'</b>clase C ('+(d.tot?Math.round(sal.C/d.tot*100):0)+'%)</div><div><b>'+d.ceros.length+'</b>sin salidas en 90 días</div></div>';
+  var rows=d.act.concat(d.ceros),sh=rows.slice(0,200);
+  o+='<div class="card" style="overflow-x:auto"><h3>'+h(cat.charAt(0).toUpperCase()+cat.slice(1))+'</h3><table><tr><th>Clase</th><th>Producto</th><th>Categoría</th><th class="n">Salidas (90 días)</th><th class="n">Acumulado</th><th class="n">Existencia</th></tr>'+
+    sh.map(function(x){return '<tr><td>'+(x.c==='-'?'<span class="pill g">Sin salidas</span>':'<span class="pill c'+x.c+'">'+x.c+'</span>')+'</td><td><b>'+h(x.p.codigo)+'</b> '+h(x.p.nombre)+'</td><td>'+h(catName(x.p.categoria_id))+'</td><td class="n">'+x.n+'</td><td class="n">'+(x.acum===null?'—':Math.round(x.acum)+'%')+'</td><td class="n">'+num(S.ex[x.p.id]||0)+' '+h(x.p.unidad)+'</td></tr>'}).join('')+'</table>'+(rows.length>sh.length?'<p><small>Mostrando '+sh.length+' de '+rows.length+'.</small></p>':'')+'</div>'+
+    '<p><small>Una <b>salida</b> es una venta o un traspaso a otra sucursal (menos devoluciones y cancelaciones). Se cuentan las veces que el producto salió, no las piezas, para no favorecer a lo que se vende por volumen. Los productos con clase C o sin salidas son los que conviene revisar antes de comprar más.</small></p>';
+  return o;
+}
+
 /* ----- administrador ----- */
 function vAdmin(){
-  var tabs=[['resumen','Resumen'],['rot','Rotación'],['cad','Caducidades'],['sem','Semana'],['prods','Productos'],['users','Usuarios']];
+  var tabs=[['resumen','Resumen'],['rot','Rotación'],['abc','ABC'],['cad','Caducidades'],['sem','Semana'],['prods','Productos'],['users','Usuarios']];
   if(isNac()) tabs.push(['sucs','Sucursales']);
   tabs.push(['bit','Ajustes y mermas']);
   var o='<nav class="tabs">'+tabs.map(function(t){return '<button class="'+(S.adm===t[0]?'on':'')+'" data-a="adm" data-t="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</nav>';
   if(S.adm==='resumen') return o+vResumen();
   if(S.adm==='rot') return o+vRot();
+  if(S.adm==='abc') return o+vAbc();
   if(S.adm==='cad') return o+vCad(true);
   if(S.adm==='sem') return o+vSemana();
   if(S.adm==='prods') return o+vProds();
@@ -1068,7 +1096,7 @@ document.addEventListener('click',async function(ev){
   if(a==='rsort'){S.rotSort=el.dataset.v;return render()}
   if(a==='dia'){S.dia=Number(el.dataset.i);return render()}
   if(a==='ccsave'){if(S.busy)return;S.busy=true;await saveCc();S.busy=false;return}
-  if(a==='adm'){S.adm=el.dataset.t;S.q='';S.cat='';if(S.adm==='users'){S.users=[];S._ue=0}if(S.adm==='rot'){S._rotFor=null;S._re=0}return render()}
+  if(a==='adm'){S.adm=el.dataset.t;S.q='';S.cat='';if(S.adm==='users'){S.users=[];S._ue=0}if(S.adm==='rot'||S.adm==='abc'){S._rotFor=null;S._re=0}return render()}
   if(a==='mx'){S.modal=null;return render()}
   if(a==='newp'){S.modal={t:'newp'};return render()}
   if(a==='newu'){S.modal={t:'newu'};return render()}
