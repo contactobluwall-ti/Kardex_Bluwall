@@ -147,7 +147,7 @@ var MOTIVOS_MERMA = ['Daño','Caducidad','Robo o extravío','Otro'];
 var MOTIVOS_AJUSTE = ['Conteo físico','Corrección de captura','Otro'];
 
 var S = { sess:null, perfil:null, sucs:[], estados:[], cats:[], suc:null, view:'home', prods:[], ex:{}, last:{}, movs:[],
-  q:'', cat:'', cart:[], tipo:null, folio:'', motivo:'', autorizo:'', modal:null, busy:false, users:[], adm:'resumen', dia:null, adjP:null, adjN:'', adjM:'', adjA:'', conteos:[], ver:{}, cn:{}, cm:'', ca:'', lotes:[], exl:{} };
+  q:'', cat:'', cart:[], tipo:null, folio:'', motivo:'', autorizo:'', modal:null, busy:false, users:[], adm:'resumen', dia:null, adjP:null, adjN:'', adjM:'', adjA:'', conteos:[], ver:{}, cn:{}, cm:'', ca:'', lotes:[], exl:{}, surs:[], sv:null, se:{}, scli:'' };
 
 function $(s){return document.querySelector(s)}
 function h(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -355,7 +355,7 @@ async function all(mk,max){
   }
   return out;
 }
-function limpiarSuc(){S.prods=[];S.ex={};S.last={};S.movs=[];S.conteos=[];S.ver={};S.lotes=[];S.exl={}}
+function limpiarSuc(){S.surs=[];S.prods=[];S.ex={};S.last={};S.movs=[];S.conteos=[];S.ver={};S.lotes=[];S.exl={}}
 async function loadSuc(){
   if(!S.suc){limpiarSuc();return}
   var id=S.suc,uid=S.sess.user.id,key='suc_'+uid+'_'+id,r;
@@ -364,17 +364,18 @@ async function loadSuc(){
     r=await Promise.all([
       all(function(){return sb.from('producto_sucursal').select('productos(id,codigo,nombre,unidad,activo,categoria_id,vida_util_meses)').eq('sucursal_id',id).order('producto_id')}),
       all(function(){return sb.from('existencias').select('producto_id,existencia,ultimo_movimiento').eq('sucursal_id',id).order('producto_id')}),
-      all(function(){return sb.from('movimientos').select('id,producto_id,tipo,folio,ref,qty,motivo,autorizo,usuario_id,capturado_en,lote_id').eq('sucursal_id',id).order('capturado_en',{ascending:false}).order('id')},3000),
+      all(function(){return sb.from('movimientos').select('id,producto_id,tipo,folio,ref,qty,motivo,autorizo,usuario_id,capturado_en,lote_id,surtido_id').eq('sucursal_id',id).order('capturado_en',{ascending:false}).order('id')},3000),
       all(function(){return sb.from('conteos').select('producto_id,fecha,esperado,contado').eq('sucursal_id',id).order('fecha',{ascending:false}).order('producto_id')}),
       all(function(){return sb.from('verificaciones').select('movimiento_id,estado,admin_nombre,comentario,creado_en').eq('sucursal_id',id).order('movimiento_id')}),
       all(function(){return sb.from('lotes').select('id,producto_id,codigo,fabricacion,caduca').eq('sucursal_id',id).order('id')}),
-      all(function(){return sb.from('existencias_lote').select('lote_id,existencia').eq('sucursal_id',id).order('lote_id')})
+      all(function(){return sb.from('existencias_lote').select('lote_id,existencia').eq('sucursal_id',id).order('lote_id')}),
+      all(function(){return sb.from('surtidos').select('id,folio,cliente,partidas,cancelado,creado_en').eq('sucursal_id',id).order('creado_en',{ascending:false}).order('id')})
     ]);
   }catch(e){
     if(isNetErr(e)||!navigator.onLine)S.down=true;
     var c=await idbGet(key);
     if(id!==S.suc)return;
-    if(c){S.prods=c.prods||[];S.ex=c.ex||{};S.last=c.last||{};S.movs=c.movs||[];S.conteos=c.conteos||[];S.ver=c.ver||{};S.lotes=c.lotes||[];S.exl=c.exl||{};S.snapT=c.t}
+    if(c){S.prods=c.prods||[];S.ex=c.ex||{};S.last=c.last||{};S.movs=c.movs||[];S.conteos=c.conteos||[];S.ver=c.ver||{};S.lotes=c.lotes||[];S.exl=c.exl||{};S.surs=c.surs||[];S.snapT=c.t}
     else{limpiarSuc();S.snapT=null}
     S.fromCache=true;
     return;
@@ -384,9 +385,9 @@ async function loadSuc(){
   S.ex={};S.last={};r[1].forEach(function(e){S.ex[e.producto_id]=Number(e.existencia);S.last[e.producto_id]=e.ultimo_movimiento});
   S.movs=r[2];S.conteos=r[3];
   S.ver={};r[4].forEach(function(x){S.ver[x.movimiento_id]=x});
-  S.lotes=r[5];S.exl={};r[6].forEach(function(e){S.exl[e.lote_id]=Number(e.existencia)});
+  S.lotes=r[5];S.exl={};r[6].forEach(function(e){S.exl[e.lote_id]=Number(e.existencia)});S.surs=r[7];
   S.fromCache=false;S.snapT=Date.now();S.down=false;
-  idbSet(key,{t:S.snapT,prods:S.prods,ex:S.ex,last:S.last,movs:S.movs,conteos:S.conteos,ver:S.ver,lotes:S.lotes,exl:S.exl});
+  idbSet(key,{t:S.snapT,prods:S.prods,ex:S.ex,last:S.last,movs:S.movs,conteos:S.conteos,ver:S.ver,lotes:S.lotes,exl:S.exl,surs:S.surs});
 }
 function stock(pid){
   var s=S.ex[pid]||0;
@@ -519,6 +520,7 @@ function vAlm(){
   if(!S.suc) return '<div class="card">Tu usuario no tiene sucursal asignada. Avisa al administrador.</div>';
   var v=S.view;
   if(v==='home') return '<div class="tiles"><button class="tile a" data-a="go" data-v="reg"><div class="o">Registrar movimiento</div><span>Venta, compra, traspaso, merma…</span></button>'+
+    '<button class="tile" data-a="go" data-v="sur"><div class="o">Lista de surtido</div><span>'+(surPend().length?surPend().length+' venta(s) por surtir':'Nada pendiente de entregar')+'</span></button>'+
     '<button class="tile b" data-a="go" data-v="ex"><div class="o">Existencias</div><span>Buscar un producto y ver su historial</span></button>'+
     '<button class="tile" data-a="go" data-v="sem"><div class="o">Movimientos de la semana</div><span>De lunes a domingo, día por día</span></button>'+
     '<button class="tile" data-a="go" data-v="fol"><div class="o">Folios</div><span>Devoluciones y cancelaciones</span></button>'+
@@ -532,6 +534,9 @@ function vAlm(){
   if(v==='cc') return vCc();
   if(v==='sem') return back()+vSemana();
   if(v==='cad') return vCad();
+  if(v==='sur') return vSur();
+  if(v==='surn') return vSurN();
+  if(v==='surd') return vSurD();
   return '';
 }
 function back(t){return '<button class="back" data-a="go" data-v="home">&larr; '+(t||'Inicio')+'</button>'}
@@ -542,6 +547,98 @@ function filtered(){
 function chips(){
   if(!S.cats.length)return '';
   return '<div class="chips"><button class="chip'+(!S.cat?' on':'')+'" data-a="cat" data-c="">Todas</button>'+S.cats.map(function(c){return '<button class="chip'+(S.cat===c.id?' on':'')+'" data-a="cat" data-c="'+c.id+'">'+h(c.nombre)+'</button>'}).join('')+'</div>';
+}
+
+/* ---------- lista de surtido ---------- */
+function movsTodos(){return S.movs.concat(getQ().filter(function(m){return m.sucursal_id===S.suc}))}
+function surInfo(s){
+  var mv=movsTodos().filter(function(m){return m.surtido_id===s.id});
+  var lines=(s.partidas||[]).map(function(x){
+    var e=0;mv.forEach(function(m){if(m.producto_id===x.p)e-=Number(m.qty)});
+    e=Math.max(0,e);return {p:x.p,q:Number(x.q),e:e,f:Math.max(0,Number(x.q)-e)};
+  });
+  var falta=lines.reduce(function(a,l){return a+l.f},0);
+  return {s:s,lines:lines,falta:falta,dias:Math.max(0,Math.floor((Date.now()-new Date(s.creado_en).getTime())/864e5)),estado:s.cancelado?'cancelado':falta>0?'pendiente':'completo'};
+}
+function surPend(){return S.surs.map(surInfo).filter(function(x){return x.estado==='pendiente'}).sort(function(a,b){return String(a.s.creado_en).localeCompare(String(b.s.creado_en))})}
+function surDiasTxt(d){return d===0?'Hoy':d===1?'Hace 1 día':'Hace '+d+' días'}
+function surLineas(x){
+  return x.lines.map(function(l){var p=prodDe(l.p);if(!p)return '';return '<div style="padding:3px 0"><b>'+h(p.codigo)+'</b> '+h(p.nombre)+' · '+(l.f>0?'faltan <b>'+num(l.f)+'</b> de '+num(l.q):'<span style="color:#3a6b1a">entregado '+num(l.q)+'</span>')+' '+h(p.unidad)+'</div>'}).join('');
+}
+function vSur(){
+  var pe=surPend(),o=back()+'<h2>Lista de surtido</h2><p>Ventas ya facturadas con material que todavía no sale de la bodega. Al entregar, el sistema registra la salida solo.</p><button style="width:100%;min-height:60px;font-size:19px;margin-bottom:16px" data-a="surn">Nuevo surtido</button>';
+  if(!pe.length)o+='<div class="card">No hay ventas por surtir.</div>';
+  pe.forEach(function(x){
+    o+='<div class="card" style="cursor:pointer" data-a="surd" data-id="'+x.s.id+'"><div class="row"><div style="flex:3"><b>'+h(x.s.folio)+'</b>'+(x.s.cliente?' · '+h(x.s.cliente):'')+'<br><small>'+surDiasTxt(x.dias)+'</small></div><span class="pill '+(x.dias>=3?'a':'b')+'" style="flex:none">Por surtir</span></div><div style="margin-top:8px;font-size:15px">'+surLineas(x)+'</div></div>';
+  });
+  var fin=S.surs.map(surInfo).filter(function(x){return x.estado!=='pendiente'}).slice(0,10);
+  if(fin.length)o+='<h3 style="margin:22px 0 8px">Terminados</h3><div class="card">'+fin.map(function(x){return '<div style="padding:6px 0;border-bottom:1px solid #E9EFF1"><b>'+h(x.s.folio)+'</b>'+(x.s.cliente?' · '+h(x.s.cliente):'')+' <span class="tag">'+(x.estado==='cancelado'?'Cancelado':'Entregado completo')+'</span></div>'}).join('')+'</div>';
+  return o;
+}
+function vSurN(){
+  var res=filtered().slice(0,30);
+  var o='<button class="back" data-a="go" data-v="sur">&larr; Lista de surtido</button><h2>Nuevo surtido</h2><p>Escribe lo que el cliente compró y todavía se debe entregar.</p>';
+  if(!online())o+='<div class="card" style="border-color:var(--r)">Crear un surtido necesita internet. Entregar material sí funciona sin conexión.</div>';
+  o+='<label>Folio de la venta</label><input id="folio" value="'+h(S.folio)+'" autocapitalize="characters"><label>Cliente (opcional)</label><input id="scli" value="'+h(S.scli)+'"><label>Producto (código o nombre)</label><input id="q" value="'+h(S.q)+'" placeholder="Escribe para buscar" autocomplete="off">'+chips();
+  if(S.q||S.cat)o+=res.map(function(p){return '<div class="pick" data-a="add" data-p="'+p.id+'"><div><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'<br><small>'+h(catName(p.categoria_id))+' · '+h(p.unidad)+'</small></div><div>Hay '+num(stock(p.id))+'</div></div>'}).join('')||'<p>Sin resultados</p>';
+  if(S.cart.length){
+    o+='<h3 style="margin-top:18px">Productos vendidos</h3><div class="card">';
+    S.cart.forEach(function(it,i){var p=prodDe(it.p);o+='<div style="padding:8px 0;border-bottom:1px solid #e3eef0"><div class="row cart-r"><div style="flex:2"><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'<br><small>Cantidad vendida</small></div><div class="q" style="flex:none"><button class="sec" data-a="qm" data-i="'+i+'">&minus;</button><input type="number" inputmode="decimal" data-qi="'+i+'" value="'+it.q+'"><button class="sec" data-a="qp" data-i="'+i+'">+</button><button class="sec red" data-a="del" data-i="'+i+'">&times;</button></div></div></div>'});
+    o+='</div><button style="width:100%;min-height:60px;font-size:19px" data-a="surok"'+(S.busy?' disabled':'')+'>Guardar surtido</button>';
+  }
+  return o;
+}
+function vSurD(){
+  var s=S.surs.find(function(x){return x.id===S.sv});if(!s)return vSur();
+  var x=surInfo(s),puede=S.perfil.rol==='almacenista'&&x.estado==='pendiente';
+  var o='<button class="back" data-a="go" data-v="sur">&larr; Lista de surtido</button><h2>'+h(s.folio)+'</h2><p>'+(s.cliente?h(s.cliente)+' · ':'')+surDiasTxt(x.dias)+'</p>';
+  o+='<div class="card">'+x.lines.map(function(l){var p=prodDe(l.p);if(!p)return '';return '<div style="padding:12px 0;border-bottom:1px solid #E9EFF1"><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'<br><small>Hay '+num(stock(p.id))+' '+h(p.unidad)+' · vendido '+num(l.q)+' · entregado '+num(l.e)+'</small><div class="row" style="align-items:center;margin-top:8px"><div style="flex:1;font-size:18px">'+(l.f>0?'Faltan <b>'+num(l.f)+'</b>':'<span style="color:#3a6b1a">Completo</span>')+'</div>'+(puede&&l.f>0?'<div style="flex:none"><label style="margin:0 0 2px">Entregar hoy</label><input type="number" inputmode="decimal" min="0" style="width:120px;min-height:52px" data-ei="'+l.p+'" value="'+h(S.se[l.p]||'')+'" placeholder="0"></div>':'')+'</div></div>'}).join('')+'</div>';
+  if(puede)o+='<button class="sec" style="width:100%;margin-bottom:12px" data-a="suralltodo">Entregar todo lo que falta</button><button style="width:100%;min-height:60px;font-size:19px" data-a="surent"'+(S.busy?' disabled':'')+'>Registrar entrega</button><p><small>Sale primero el lote más viejo en los productos que caducan. Si entregas más de lo que hay, el producto quedará en negativo y se corrige con un ajuste.</small></p>';
+  if(x.estado==='pendiente')o+='<button class="sec" style="width:100%;margin-top:14px;color:var(--r);border-color:var(--r)" data-a="surcan" data-id="'+s.id+'">Cancelar este surtido</button>';
+  if(x.estado==='completo')o+='<div class="card">Entregado completo.</div>';
+  return o;
+}
+function entregaFolio(s){
+  var fs={};movsTodos().forEach(function(m){if(m.surtido_id===s.id&&m.tipo==='venta')fs[m.folio]=1});
+  return s.folio+' E'+(Object.keys(fs).length+1);
+}
+async function saveEntrega(){
+  var s=S.surs.find(function(x){return x.id===S.sv});if(!s)return;
+  var x=surInfo(s),items=[];
+  for(var i=0;i<x.lines.length;i++){var l=x.lines[i],q=Number(S.se[l.p]||0);
+    if(q<0||isNaN(q)){toast('Revisa las cantidades',true);return}
+    if(q>l.f){toast('De '+prodDe(l.p).codigo+' solo faltan '+num(l.f),true);return}
+    if(q>0)items.push({p:l.p,q:q});}
+  if(!items.length){toast('Escribe cuánto entregas hoy',true);return}
+  var ef=entregaFolio(s),grupo=uid(),now=new Date().toISOString(),rows=[];
+  items.forEach(function(i){rows=rows.concat(mkRows({grupo:grupo,sucursal_id:S.suc,producto_id:i.p,tipo:'venta',folio:ef,ref:null,surtido_id:s.id,usuario_id:S.sess.user.id,capturado_en:now},repartir(i.p,i.q),-1))});
+  await enviar(rows);
+  S.se={};render();
+}
+async function saveSurtido(){
+  var folio=S.folio.trim();
+  if(!folio){toast('Falta el folio de la venta',true);return}
+  if(!S.cart.length||S.cart.some(function(i){return !(i.q>0)})){toast('Agrega los productos con su cantidad',true);return}
+  if(!online()){toast('Crear un surtido necesita internet',true);return}
+  var r=await sb.from('surtidos').insert({sucursal_id:S.suc,folio:folio,cliente:S.scli.trim()||null,partidas:S.cart.map(function(i){return {p:i.p,q:i.q}})});
+  if(r.error){toast(r.error.code==='23505'?'Ese folio ya tiene un surtido':'No se pudo guardar: '+r.error.message,true);return}
+  S.cart=[];S.folio='';S.scli='';S.q='';S.view='sur';await loadSuc();render();toast('Surtido guardado');
+}
+async function cancelarSurtido(id){
+  if(!online()){toast('Cancelar un surtido necesita internet',true);return}
+  if(!confirm('¿Cancelar este surtido? Lo ya entregado se queda registrado.'))return;
+  var r=await sb.from('surtidos').update({cancelado:true}).eq('id',id);
+  if(r.error){toast('No se pudo cancelar: '+r.error.message,true);return}
+  if(S.perfil.rol==='almacenista')S.view='sur';
+  await loadSuc();render();toast('Surtido cancelado');
+}
+function vSurAdm(){
+  var pe=surPend(),o='<h2>Surtidos por entregar</h2><p>Ventas ya facturadas con material que todavía no sale de la bodega. Las más antiguas van primero.</p>';
+  if(!pe.length)return o+'<div class="card">No hay ventas por surtir.</div>';
+  var viejos=pe.filter(function(x){return x.dias>=3}).length;
+  o+='<div class="kpi"><div><b>'+pe.length+'</b>por surtir</div><div><b class="'+(viejos?'neg':'')+'">'+viejos+'</b>con 3 días o más</div></div>';
+  pe.forEach(function(x){o+='<div class="card"><div class="row"><div style="flex:3"><b>'+h(x.s.folio)+'</b>'+(x.s.cliente?' · '+h(x.s.cliente):'')+'<br><small>'+surDiasTxt(x.dias)+'</small></div><button class="sec" style="flex:none;color:var(--r);border-color:var(--r)" data-a="surcan" data-id="'+x.s.id+'">Cancelar</button></div><div style="margin-top:8px;font-size:15px">'+surLineas(x)+'</div></div>'});
+  return o;
 }
 function vReg(){
   if(!S.tipo){
@@ -794,7 +891,7 @@ async function respaldo(){
         var r=await Promise.all([
           all(function(){return sb.from('producto_sucursal').select('productos(id,codigo,nombre,unidad,activo,categoria_id)').eq('sucursal_id',id).order('producto_id')}),
           all(function(){return sb.from('existencias').select('producto_id,existencia,ultimo_movimiento').eq('sucursal_id',id).order('producto_id')}),
-          all(function(){return sb.from('movimientos').select('id,producto_id,tipo,folio,ref,qty,motivo,autorizo,usuario_id,capturado_en,lote_id').eq('sucursal_id',id).order('capturado_en',{ascending:false}).order('id')}),
+          all(function(){return sb.from('movimientos').select('id,producto_id,tipo,folio,ref,qty,motivo,autorizo,usuario_id,capturado_en,lote_id,surtido_id').eq('sucursal_id',id).order('capturado_en',{ascending:false}).order('id')}),
           all(function(){return sb.from('conteos').select('producto_id,fecha,esperado,contado').eq('sucursal_id',id).order('fecha',{ascending:false}).order('producto_id')}),
           all(function(){return sb.from('verificaciones').select('movimiento_id,estado,admin_nombre').eq('sucursal_id',id).order('movimiento_id')}),
           all(function(){return sb.from('lotes').select('id,producto_id,codigo,fabricacion,caduca').eq('sucursal_id',id).order('id')}),
@@ -914,7 +1011,7 @@ function vAbc(){
 
 /* ----- administrador ----- */
 function vAdmin(){
-  var tabs=[['resumen','Resumen'],['rot','Rotación'],['abc','ABC'],['cad','Caducidades'],['sem','Semana'],['prods','Productos'],['users','Usuarios']];
+  var tabs=[['resumen','Resumen'],['rot','Rotación'],['abc','ABC'],['cad','Caducidades'],['sur','Surtidos'],['sem','Semana'],['prods','Productos'],['users','Usuarios']];
   if(isNac()) tabs.push(['sucs','Sucursales']);
   tabs.push(['bit','Ajustes y mermas']);
   var o='<nav class="tabs">'+tabs.map(function(t){return '<button class="'+(S.adm===t[0]?'on':'')+'" data-a="adm" data-t="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</nav>';
@@ -922,6 +1019,7 @@ function vAdmin(){
   if(S.adm==='rot') return o+vRot();
   if(S.adm==='abc') return o+vAbc();
   if(S.adm==='cad') return o+vCad(true);
+  if(S.adm==='sur') return o+vSurAdm();
   if(S.adm==='sem') return o+vSemana();
   if(S.adm==='prods') return o+vProds();
   if(S.adm==='users') return o+vUsers();
@@ -941,6 +1039,7 @@ function vResumen(){
   o+='<div class="card"><h3>Verificaciones pendientes ('+porVerificar().length+')</h3><p>Ajustes y mermas que ya movieron el inventario y esperan tu visto bueno.</p>'+(pv.map(function(m){var p=S.prods.find(function(x){return x.id===m.producto_id})||{};return '<div style="padding:10px 0;border-bottom:1px solid #e3eef0"><b>'+h(TIPOS[m.tipo].l)+'</b> · '+h(p.codigo||'')+' '+h(p.nombre||'')+' · <b class="'+(m.qty<0?'neg':'')+'">'+num(m.qty)+'</b><br><small>'+new Date(m.capturado_en).toLocaleDateString('es-MX',{day:'numeric',month:'short'})+' · '+h(m.motivo||'')+' · autorizó: '+h(m.autorizo||'')+'</small><div class="row" style="margin-top:8px"><button data-a="ver" data-id="'+m.id+'" data-e="verificado">Aprobar</button><button class="sec red" style="color:var(--r);border-color:var(--r)" data-a="ver" data-id="'+m.id+'" data-e="rechazado">Rechazar</button></div></div>'}).join('')||'<p>Nada pendiente.</p>')+'</div>';
   var st=ccStats();
   o+='<div class="card"><h3>Exactitud del inventario (conteo aleatorio, 90 días)</h3>'+(st.n?'<p><b style="font-size:30px;font-family:Outfit;font-weight:500;color:var(--k)">'+Math.round(st.acc*100)+'%</b> de '+st.n+' conteos coincidieron con el sistema. Con 95% de confianza, el error real no pasa de <b>'+(st.ub*100).toFixed(1)+'%</b> de los productos. Se han contado '+st.cov+' de '+S.prods.length+' productos en los últimos 30 días.</p>':'<p>Aún no hay conteos. Los almacenistas verán 5 productos al azar cada día.</p>')+'</div>';
+  var spe=surPend();o+='<div class="card"><h3>Surtidos por entregar ('+spe.length+')</h3>'+(spe.length?spe.slice(0,5).map(function(x){return '<div style="padding:6px 0;border-bottom:1px solid #E9EFF1"><b>'+h(x.s.folio)+'</b>'+(x.s.cliente?' · '+h(x.s.cliente):'')+' <small>· '+surDiasTxt(x.dias)+'</small></div>'}).join('')+(spe.length>5?'<p><small>Hay más en la pestaña Surtidos.</small></p>':''):'<p>Nada pendiente de entregar.</p>')+'</div>';
   if(hayCad()){var ca=cadAlertas();o+='<div class="card"><h3>Caducidades ('+ca.length+' que atender)</h3>'+(ca.length?ca.slice(0,8).map(function(r){var e=estCad(r.d);return '<div class="pick" style="cursor:default"><span><b>'+h(r.p.codigo)+'</b> '+h(r.p.nombre)+' · lote '+h(r.l.codigo)+'<br><small>Caduca '+h(fmtD(r.l.caduca))+' · hay '+num(r.s)+'</small></span><span class="pill '+e[1]+'">'+e[0]+'</span></div>'}).join('')+(ca.length>8?'<p><small>Ver todos en la pestaña Caducidades.</small></p>':''):'<p>Ningún lote por vencer.</p>')+'</div>'}
   o+='<div class="card"><h3>Lo que más se mueve (30 días)</h3>'+(mov.map(function(x){return '<div style="margin:8px 0"><div class="row"><span style="flex:3"><b>'+h(x.p.codigo)+'</b> '+h(x.p.nombre)+'</span><span style="flex:none">'+x.n+'</span></div><div class="bar" style="width:'+Math.max(4,x.n/mx*100)+'%"></div></div>'}).join('')||'<p>Todavía no hay ventas registradas.</p>')+'</div>';
   o+='<div class="card"><h3>En negativo</h3>'+(neg.map(function(p){return '<div class="pick" style="cursor:default"><span><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'</span><b class="neg">'+num(stock(p.id))+'</b></div>'}).join('')||'<p>Ninguno.</p>')+'</div>';
@@ -1093,6 +1192,12 @@ document.addEventListener('click',async function(ev){
   if(a==='qm'){var i=S.cart[el.dataset.i];i.q=Math.max(1,i.q-1);return render()}
   if(a==='del'){S.cart.splice(el.dataset.i,1);return render()}
   if(a==='save'){if(S.busy)return;S.busy=true;await saveReg();S.busy=false;return}
+  if(a==='surn'){S.cart=[];S.folio='';S.scli='';S.q='';S.cat='';S.view='surn';return render()}
+  if(a==='surd'){S.sv=el.dataset.id;S.se={};S.view='surd';return render()}
+  if(a==='suralltodo'){var sx=surInfo(S.surs.find(function(z){return z.id===S.sv}));S.se={};sx.lines.forEach(function(l){if(l.f>0)S.se[l.p]=l.f});return render()}
+  if(a==='surent'){if(S.busy)return;S.busy=true;await saveEntrega();S.busy=false;return render()}
+  if(a==='surok'){if(S.busy)return;S.busy=true;await saveSurtido();S.busy=false;return render()}
+  if(a==='surcan')return cancelarSurtido(el.dataset.id);
   if(a==='hist'){S.adjP=el.dataset.p;S.view='hist';return render()}
   if(a==='cancel')return cancelar(el.dataset.f);
   if(a==='adjp'){S.adjP=el.dataset.p;S.adjN='';return render()}
@@ -1170,6 +1275,8 @@ document.addEventListener('input',function(ev){
   var t=ev.target;
   if(t.id==='q'){S.q=t.value;var pos=t.selectionStart;render();var n=$('#q');if(n){n.focus();n.setSelectionRange(pos,pos)}}
   else if(t.id==='folio')S.folio=t.value;
+  else if(t.id==='scli')S.scli=t.value;
+  else if(t.dataset&&t.dataset.ei!==undefined)S.se[t.dataset.ei]=t.value;
   else if(t.id==='motivo')S.motivo=t.value;
   else if(t.id==='autorizo')S.autorizo=t.value;
   else if(t.dataset&&t.dataset.qi!==undefined){var v=Number(t.value);S.cart[t.dataset.qi].q=v>0?v:0}
