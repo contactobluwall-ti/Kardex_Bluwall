@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#003A49">
 <title>Kárdex Bluwall</title>
 <link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -27,7 +27,7 @@ h3{font-size:16px;font-weight:600;margin:0 0 10px;text-transform:uppercase;lette
 p{margin:6px 0 12px;color:var(--mut)}
 b{font-weight:700}
 header{background:var(--k);color:#fff;display:flex;align-items:center;gap:14px;padding:0 24px;height:60px;position:sticky;top:0;z-index:5;border-bottom:3px solid var(--c)}
-header .logo{font-family:Outfit;font-weight:600;font-size:23px;letter-spacing:.4px}
+header .logo{height:30px;width:auto;display:block}
 header .logo b{color:var(--c);font-weight:600}
 header .sp{flex:1}
 header small{color:#CFE6EA;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
@@ -96,7 +96,7 @@ small{color:var(--mut);font-size:13px}
 .kpi b{display:block;font-family:Outfit;font-size:34px;font-weight:500;color:var(--k);letter-spacing:0;text-transform:none;margin-bottom:2px}
 .bar{height:8px;background:var(--c);border-radius:1px}
 .login{max-width:400px;margin:12vh auto 0;padding:0 20px}
-.login .logo{font-family:Outfit;font-weight:600;font-size:40px;color:var(--k);text-align:center;margin-bottom:2px;letter-spacing:.4px}
+.login .logo{display:block;width:260px;max-width:80%;height:auto;margin:0 auto 14px}
 .login .logo b{color:var(--c);font-weight:600}
 .login .card{padding:28px;border-top:3px solid var(--c)}
 .tag{display:inline-block;padding:2px 8px;border-radius:2px;background:#E6F1F3;color:var(--k);font-size:11.5px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;vertical-align:middle}
@@ -489,18 +489,18 @@ function render(){
   var sel='';
   if(isNac()&&S.sucs.length>1) sel='<select id="sucsel" style="width:auto;min-height:38px;padding:4px 10px">'+S.sucs.map(function(s){return '<option value="'+s.id+'"'+(s.id===S.suc?' selected':'')+'>'+h(s.nombre)+'</option>'}).join('')+'</select>';
   else sel='<small>'+h(sucNombre(S.suc)||'Todas')+'</small>';
-  a.innerHTML='<header><div class="logo">blu<b>wall</b></div><div class="sp"></div>'+sel+'<small>'+h(S.perfil.nombre)+'</small><button class="ghost" data-a="logout">Salir</button></header><div id="bn">'+b+'</div><main>'+(isAdmin()?vAdmin():vAlm())+'</main>'+(S.modal?vModal():'');
+  a.innerHTML='<header><img class="logo" src="icons/logo-blanco.png" alt="Bluwall" height="30"><div class="sp"></div>'+sel+'<small>'+h(S.perfil.nombre)+'</small><button class="ghost" data-a="logout">Salir</button></header><div id="bn">'+b+'</div><main>'+(isAdmin()?vAdmin():vAlm())+'</main>'+(S.modal?vModal():'');
   var ton=document.querySelector('nav.tabs button.on');if(ton&&ton.scrollIntoView)ton.scrollIntoView({block:'nearest',inline:'center'});
   var ss=$('#sucsel');if(ss)ss.onchange=async function(){S.suc=ss.value;await loadSuc();render()};
 }
 function vLogin(){
-  return '<div class="login"><div class="logo">blu<b>wall</b></div><p style="text-align:center;color:var(--d);margin-top:0">Kárdex digital</p><div class="card"><div id="lh">'+loginHint()+'</div>'+
+  return '<div class="login"><img class="logo" src="icons/logo-color.png" alt="Bluwall Sistemas Ligeros"><p style="text-align:center;color:var(--d);margin-top:0">Kárdex digital</p><div class="card"><div id="lh">'+loginHint()+'</div>'+
   '<label>Usuario</label><input id="u" autocapitalize="none" autocomplete="username" autocorrect="off">'+
   '<label>Contraseña</label><input id="p" type="password" autocomplete="current-password">'+
   '<div style="margin-top:18px"><button style="width:100%" data-a="login"'+(S.busy?' disabled':'')+'>'+(S.busy?'Entrando…':'Entrar')+'</button></div></div></div>';
 }
 function vCambio(){
-  return '<div class="login"><div class="logo">blu<b>wall</b></div><div class="card"><h2>Crea tu contraseña</h2><p>Es tu primer ingreso. Elige una contraseña nueva que solo tú conozcas (mínimo 8 caracteres).</p>'+
+  return '<div class="login"><img class="logo" src="icons/logo-color.png" alt="Bluwall Sistemas Ligeros"><div class="card"><h2>Crea tu contraseña</h2><p>Es tu primer ingreso. Elige una contraseña nueva que solo tú conozcas (mínimo 8 caracteres).</p>'+
   '<label>Contraseña nueva</label><input id="n1" type="password" autocomplete="new-password"><label>Repítela</label><input id="n2" type="password" autocomplete="new-password">'+
   '<div style="margin-top:18px"><button style="width:100%" data-a="cambiar">Guardar y entrar</button></div></div></div>';
 }
