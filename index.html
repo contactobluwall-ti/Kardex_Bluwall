@@ -87,6 +87,9 @@ small{color:var(--mut);font-size:13px}
 .q input{text-align:center;width:84px}
 .back{background:none;border:0;color:var(--d);padding:4px 0;min-height:40px;text-align:left;font-size:14px;font-weight:600;margin-bottom:6px}
 .back:hover{background:none;color:var(--k);border:0}
+.stkbar{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:4;display:flex;gap:10px;margin-top:12px}.stkbar button{min-height:60px;font-size:18px;box-shadow:0 6px 20px rgba(0,58,73,.28)}.stkbar .rev{flex:0 0 auto;padding:0 18px;background:#fff}.stkbar .sv{flex:1}
+.stk-btn{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:4}
+body:has(.stkbar) .toast{bottom:auto!important;top:calc(72px + env(safe-area-inset-top))}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--k);color:#fff;padding:13px 22px;border-radius:4px;z-index:20;max-width:90%;font-weight:600;font-size:15px;border-left:4px solid var(--g);box-shadow:0 10px 30px rgba(0,30,40,.25)}
 .toast.e{border-left-color:#ff8a7a;background:#4a1712}
 .modal{position:fixed;inset:0;background:rgba(0,30,40,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:15}
@@ -168,7 +171,7 @@ var S = { sess:null, perfil:null, sucs:[], estados:[], cats:[], suc:null, view:'
 function $(s){return document.querySelector(s)}
 function h(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function num(n){return Number(n).toLocaleString('es-MX',{maximumFractionDigits:3})}
-function toast(m,err){var t=document.createElement('div');t.className='toast'+(err?' e':'');t.textContent=m;document.body.appendChild(t);setTimeout(function(){t.remove()},err?5000:2800)}
+function toast(m,err){document.querySelectorAll('.toast').forEach(function(x){x.remove()});var t=document.createElement('div');t.className='toast'+(err?' e':'');t.textContent=m;document.body.appendChild(t);setTimeout(function(){t.remove()},err?5000:2800)}
 function uid(){return (crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return (c=='x'?r:(r&3|8)).toString(16)}))}
 function isAdmin(){return S.perfil&&S.perfil.rol==='admin'}
 function isNac(){return isAdmin()&&!S.perfil.sucursal_id}
@@ -724,7 +727,7 @@ function vReg(){
   o+='<label>Producto (código o nombre)</label><input id="q" value="'+h(S.q)+'" placeholder="Escribe para buscar" autocomplete="off">'+chips();
   if(S.q||S.cat) o+=res.map(function(p){return '<div class="pick" data-a="add" data-p="'+p.id+'"><div><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'<br><small>'+h(catName(p.categoria_id))+' · '+h(p.unidad)+'</small></div><div class="'+(stock(p.id)<0?'neg':'')+'">Hay '+num(stock(p.id))+'</div></div>'}).join('')||'<p>Sin resultados</p>';
   if(S.cart.length){
-    o+='<h3 style="margin-top:18px">Partidas del folio</h3><div class="card">';
+    o+='<h3 id="cart" style="margin-top:18px">Partidas del folio ('+S.cart.length+')</h3><div class="card">';
     S.cart.forEach(function(it,i){
       var p=S.prods.find(function(x){return x.id===it.p}),st=stock(it.p),neg=T.s<0&&st-it.q<0;
       var vd=vidaDe(it.p),ent=(S.tipo==='compra'||S.tipo==='tin'),extra='';
@@ -732,7 +735,7 @@ function vReg(){
       else if(vd&&T.s<0&&it.q>0) extra='<small>Sale primero el lote más viejo: '+repartir(it.p,it.q).map(function(x){return x.lote_id?h(loteCod(x.lote_id))+' ('+num(x.q)+')':'sin lote ('+num(x.q)+')'}).join(', ')+'</small>';
       o+='<div style="padding:8px 0;border-bottom:1px solid #e3eef0"><div class="row cart-r"><div style="flex:2"><b>'+h(p.codigo)+'</b> '+h(p.nombre)+'<br><small>Hay '+num(st)+' '+h(p.unidad)+'</small></div><div class="q" style="flex:none"><button class="sec" data-a="qm" data-i="'+i+'">&minus;</button><input type="number" inputmode="decimal" data-qi="'+i+'" value="'+it.q+'"><button class="sec" data-a="qp" data-i="'+i+'">+</button><button class="red" data-a="del" data-i="'+i+'">&times;</button></div></div>'+extra+(neg?'<div class="warn">Con esto el producto quedará en negativo ('+num(st-it.q)+'). Después deberás ajustar la cantidad.</div>':'')+'</div>';
     });
-    o+='</div><button class="stk-btn" style="width:100%;min-height:60px;font-size:19px" data-a="save"'+(S.busy?' disabled':'')+'>'+(S.edit?'Guardar cambios':'Guardar movimiento')+'</button>';
+    o+='</div><div class="stkbar"><button class="sec rev" data-a="vercart">Partidas ('+S.cart.length+')</button><button class="sv" data-a="save"'+(S.busy?' disabled':'')+'>'+(S.edit?'Guardar cambios':'Guardar movimiento')+'</button></div>';
   }
   return o;
 }
@@ -1343,7 +1346,8 @@ document.addEventListener('click',async function(ev){
   if(a==='go'){S.edit=null;if(el.dataset.v!=='fol')S.fd=null;S.view=el.dataset.v;S.q='';S.cat='';if(el.dataset.reset){S.tipo=null;S.cart=[]}if(el.dataset.v==='home'){S.tipo=null;S.cart=[];S.adjP=null}return render()}
   if(a==='cat'){S.cat=el.dataset.c;return render()}
   if(a==='tipo'){S.tipo=el.dataset.t;S.cart=[];S.folio='';return render()}
-  if(a==='add'){var pid=el.dataset.p;var ex=S.cart.find(function(i){return i.p===pid});if(ex)ex.q+=1;else S.cart.push({p:pid,q:1});S.q='';S.cat='';return render()}
+  if(a==='add'){var pid=el.dataset.p;var ex=S.cart.find(function(i){return i.p===pid});if(ex)ex.q+=1;else S.cart.push({p:pid,q:1});S.q='';S.cat='';render();var pr=prodDe(pid);toast('✓ Agregado: '+(pr?pr.codigo:'')+' · '+S.cart.find(function(i){return i.p===pid}).q,false);var qi=$('#q');if(qi){try{qi.focus({preventScroll:true})}catch(e){qi.focus()}}return}
+  if(a==='vercart'){var c=$('#cart');if(c)c.scrollIntoView({behavior:'smooth',block:'start'});return}
   if(a==='qp'){S.cart[el.dataset.i].q+=1;return render()}
   if(a==='qm'){var i=S.cart[el.dataset.i];i.q=Math.max(1,i.q-1);return render()}
   if(a==='del'){S.cart.splice(el.dataset.i,1);return render()}
